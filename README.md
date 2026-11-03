@@ -1,0 +1,272 @@
+# oxzed
+
+A Rust tool to read and write `.zed` encrypted archives
+(Prim'X ZED!). The name joins *ox*ide, as in rust, the language it is written in,
+and *zed*, the format it reads.
+
+An **interoperability** project: it automates access to archives whose password
+you already hold, which the official client also allows. It bypasses nothing and
+cracks nothing; everything goes through the secret.
+
+## Legal notice
+
+- oxzed is meant for **interoperability** with archives you own or are
+  authorised to open. **Every operation that touches encrypted content requires
+  the password.** It contains no password cracking and no bypass of any access
+  control or licensing mechanism.
+- It is **not affiliated with, endorsed by or supported by Prim'X Technologies**.
+  ZED! and the other names mentioned are trademarks of their respective owners.
+- This is **not legal advice**. Users are responsible for complying with the
+  law of their jurisdiction and with the licence terms of any software they use.
+
+The full notice is in the documentation: [`doc/src/content/docs/legal.md`](doc/src/content/docs/legal.md)
+(page `/legal/` of the site).
+
+## Status
+
+| | |
+|---|---|
+| `list` | ✅ metadata, hierarchy, access entries: no secret needed |
+| `list --with-names` | ✅ real names (requires the secret) |
+| `extract` | ✅ **byte for byte identical** to the original plaintext |
+| `create` | ✅ archives the official client opens **without a warning** |
+
+Validated against the official client **ZED! FREE 2025.1.14**:
+
+- extraction byte for byte identical on four archives produced by the client;
+- our **re-encryption reproduces exactly** the streams the client wrote
+  (compared at the compressed level, not at the plaintext level);
+- an archive produced by `create` **opens in the official client**, which
+  decrypts its file names;
+- the derivation of the `_seals` integrity digests is **identified and
+  reproduced**: each sealed object carries a pair (SHA-256, then
+  HMAC-SHA-256 of that SHA-256 under the secondary key of the `801c0600`
+  block). The recipe reproduces the client's six digests on all four fixtures,
+  which `tests/seals.rs` checks;
+- the seal stream `~zedCFSTG_PGI_SEAL_STREAM` is **reproduced byte for byte**,
+  root digest included:
+  `HMAC-SHA-256(secondary key, SHA-256(container, seal payload masked with 0xa5) || date)`;
+- **archives `create` produces are accepted by the official client with no
+  alteration warning**: the condition under which it would set them read-only.
+  Established on ZED! FREE 2025.1.14 running natively on x86-64, with an
+  untouched client archive as control in the same session.
+
+What `create` does not cover: AES-256 is checked by round trip only, no
+official client producing it being available; access by RSA certificate is not
+implemented; and all of this is established against one client version.
+Keep another copy of anything that matters.
+
+## Documentation
+
+The format, the official client and the sources are documented in a
+[Starlight](https://starlight.astro.build) site, in English, under `doc/`:
+
+```sh
+cd doc && npm install && npm run dev      # http://localhost:4321
+```
+
+## Installation
+
+oxzed is built from source with Cargo. It needs a stable Rust toolchain
+([rustup.rs](https://rustup.rs)); it is developed and tested with Rust 1.98.
+It has no system dependency and needs no network access at run time.
+
+From a clone of this repository:
+
+```sh
+cargo install --path . --locked     # installs `oxzed` into ~/.cargo/bin
+oxzed --version
+```
+
+Or build without installing:
+
+```sh
+cargo build --release               # binary: target/release/oxzed
+cargo run --release -- list archive.zed
+```
+
+`--locked` uses the exact dependency versions recorded in `Cargo.lock`.
+
+## Usage
+
+```
+oxzed <COMMAND>
+
+  list     Shows an archive's metadata, without a password
+  extract  Decrypts an archive into a directory
+  create   Creates an encrypted archive, EXPERIMENTAL
+```
+
+`oxzed <command> --help` describes every option.
+
+### Passwords
+
+The password is never a command-line argument, where it would be visible
+to other processes and kept in the shell history. It is either prompted for
+interactively, or read from the first line of standard input with
+`--password-stdin`:
+
+```sh
+oxzed extract archive.zed -o out/                       # prompts
+pass show zed/archive | oxzed extract archive.zed -o out/ --password-stdin
+```
+
+### Inspect an archive
+
+```sh
+oxzed list archive.zed                 # metadata, no password needed
+oxzed list archive.zed --with-names    # also decrypts the real file names
+oxzed list archive.zed -v              # adds file identifiers and MS-CFB streams
+```
+
+Without a password, `list` already shows the creating application, the
+encryption mode and key size, the access entries, and the full hierarchy with
+sizes and dates, under half-anonymized names such as `File1.txt`. The real
+names are encrypted; `--with-names` decrypts them.
+
+### Extract
+
+```sh
+oxzed extract archive.zed -o out/            # writes the files into out/
+oxzed extract archive.zed --dry-run          # decrypts everything, writes nothing
+oxzed extract archive.zed -o out/ -l alice   # chooses the access entry
+```
+
+`--login` is only needed when an archive has several password access entries.
+Extraction refuses entry names that would write outside the target directory,
+and checks every decrypted file against the size recorded in the catalog.
+
+| error message | meaning |
+|---|---|
+| `wrong password` | the password verifier did not match |
+| `no access entry for user "..." in this archive` | `--login` names an entry the archive does not have |
+| `several password access entries (...); use --login` | the archive has several; choose one |
+| `this file is not a valid MS-CFB container` | not a `.zed` archive |
+| `metadata stream missing: not a .zed archive ...` | an MS-CFB file that is not a `.zed` archive |
+| `unsupported value for ..., unknown format version` | a format variant this tool does not know |
+| `dangerous file name in the archive ...` | an entry name that would escape the target directory |
+
+### Create
+
+```sh
+oxzed create -o archive.zed report.pdf notes.txt -l me
+oxzed create -o archive.zed data.bin --key-size 256
+
+# All six integrity seals, by copying the watermark property set from one of
+# your own archives; add --seal-stream to also emit the seal stream.
+oxzed create -o archive.zed data.bin --template reference.zed
+```
+
+`--template` copies the auxiliary property set (`CONTENTS`, `prop0005`) from an
+archive you own, which makes the third seal pair computable, six digests rather
+than four. It is not needed for the client to accept the archive: that was
+tested both ways. oxzed ships no such blob; it is specific to the installation
+that produced it.
+
+The archive gets one password access entry, named after `--login` (default
+`user`). The key size defaults to AES-128, the only size the free official client
+produces; `--key-size 256` is available.
+
+The integrity seal, including the stream whose digest covers the whole
+container, is emitted by default: that is what makes the client accept the
+archive without reporting an alteration. `--no-seal-stream` reproduces the
+older behaviour, which the client flags and opens read-only.
+
+`list --with-names` on the `test4.zed` fixture (nested directories):
+
+```
+Archive
+  original name       : (none)
+  created with        : {00000014-A810-3CA8-8868-36F59DEFD14D}
+  created on          : 2026-10-06 18:53:31Z
+  encryption          : AES-CBC-CTS / AES-128 bits
+  global IV           : 672ce9dcbfdaa45270e4950653694341
+
+Access entries (1)
+  password · oxidezed [admin]
+      PKCS#12 SHA-256 derivation · PBE 100000 iter. (8-byte salt) · PBA 200000 iter. (8-byte salt)
+      added on 2026-10-06 18:53:48Z
+
+Content (5 entries: 2 files, 3 directories)
+
+  New folder/
+    New folder/
+      accentue.txt                               24  2026-10-06 18:40:43Z
+  dossier_vide/
+  accentue.txt                               24  2026-10-06 18:40:43Z
+
+Note: properties not documented by the 2017 specification: _seals
+```
+
+## What the format holds in store
+
+The [reverse-engineered 2017 specification](references/zed.md) remains reliable
+on the structure, but 2025 archives depart from it on seven points, all
+documented and **established by observation**:
+
+| divergence | consequence |
+|---|---|
+| per-entry IV: `IV = files_iv XOR file_id` | the spec announces a shared IV; `zedie.py` cannot decrypt a 2025 archive |
+| OLEPS properties at indices 4/5/6 | the spec says 3/4; resolved through the dictionary, never by index |
+| `_ctlfile` version = `0200` | the spec says `0100`; the client **rejects** `0100` |
+| `is_dir` on **1 byte** | the spec announces a `uint32be` |
+| `login_md5` required | presented as a mere index, it is mandatory |
+| `_catalog` header | five constant fields absent from the spec |
+| undocumented fields | `801c0600` wrapped secondary key (it keys the integrity seals) and several constants, some of them required |
+
+## Security
+
+- `#![forbid(unsafe_code)]`, no `unwrap`/`expect` in the library.
+- Keys and passwords wiped from memory (`zeroize`).
+- `extract::safe_filename` rejects names that would write outside the target
+  directory (`../`, separators, `.`, `..`, control characters, Windows absolute
+  paths). An archive often arrives by e-mail: its content is untrusted input.
+- Distinct errors: wrong password, unrecognised format, unknown version,
+  malformed hierarchy (orphan or cyclic).
+- No network dependency, no telemetry.
+
+## Tests
+
+70 tests, including:
+
+- **differential** tests against four archives from the official client, byte
+  for byte, including the six `_seals` digests of each;
+- **vectors** taken from `zedie.py` (PKCS#12, CTS, STREAM, chunk IV) and from
+  RFC 4231 (HMAC-SHA-256);
+- **edge cases**: empty file, sizes 15/16/17 (CTS↔STREAM switch), 511/512/513
+  (chunk boundary), 100 KB compressible and incompressible, AES-256 round trips;
+- **hostile inputs**: archives truncated and corrupted at many offsets, path
+  traversal names, tricky Unicode, cyclic or orphan hierarchies.
+
+Fixtures contain encrypted material and are **not versioned**; tests that depend
+on them skip themselves cleanly when they are absent. See
+[`tests/README.md`](tests/README.md) for what they contain and how to regenerate
+them.
+
+```sh
+cargo test
+cargo clippy --all-targets
+```
+
+## Licence
+
+MIT, see [`LICENSE`](LICENSE).
+
+The project stands on two pieces of earlier work, neither of which is
+redistributed here under its own terms by accident:
+
+- **the 2017 format specification** by Sylvain Beucler, kept in the repository
+  as `references/zed.md`. It carries its own permissive notice, which the file
+  preserves: copying and distribution, with or without modification, are
+  permitted provided the copyright notice and that notice are preserved;
+- **`zedie.py`**, the reference extractor by Loic Dachary, 2017, published
+  under the GPL-3.0-or-later. It is **not** redistributed here. Its unit tests
+  supplied several of the vectors this code is checked against, and reading it
+  resolved a point the specification's prose leaves out, the stripping of
+  trailing zero bytes from stream names. Both are facts about the format, not
+  code: oxzed is an independent implementation in Rust, and nothing in it is
+  copied from that file.
+
+A file format is not copyrightable, and neither are test vectors. The credit
+above is owed all the same, because without those two documents this project
+would not exist.

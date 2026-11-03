@@ -1,0 +1,347 @@
+//! The `_seals` integrity property.
+//!
+//! Each sealed metadata object carries a **pair** of 32-byte digests: the
+//! plain SHA-256 of the object *as stored*, then an HMAC-SHA-256 of that
+//! SHA-256, keyed by the **secondary key** wrapped in the `801c0600` block.
+//!
+//! ```text
+//! 80120500 = SHA-256(_ctlfile blob)       80130500 = HMAC-SHA-256(k, 80120500)
+//! 80140500 = SHA-256(_catalog)            80150500 = HMAC-SHA-256(k, 80140500)
+//! 00160500 = SHA-256(prop0005 stream)     00170500 = HMAC-SHA-256(k, 00160500)
+//! ```
+//!
+//! The keyed half was established by enumeration against the four fixtures
+//! produced by ZED! FREE 2025.1.14 (`examples/seal_search.rs`): one single
+//! recipe reproduces all three keyed digests on all four archives, and
+//! `tests/seals.rs` keeps that check. The secondary key is used **directly**,
+//! with no derivation.
+//!
+//! It also settles two observations that had stayed unexplained:
+
+use sha2::{Digest, Sha256};
+use zeroize::Zeroizing;
+
+use crate::crypto::mac::hmac_sha256;
+use crate::error::{Error, Result};
+use crate::tlv::{Tag, Tlv};
+
+/// `801c0600` block, which wraps the secondary key.
+const T_BLOCK_1C: Tag = Tag::new([0x80, 0x1c, 0x06, 0x00]);
+/// The wrapped key itself, AES-CBC with PKCS#7 padding (mode code 102).
+const T_WRAPPED_KEY: Tag = Tag::new([0x00, 0xe0, 0x05, 0x00]);
+/// IV of that wrapping.
+const T_WRAP_IV: Tag = Tag::new([0x00, 0xe2, 0x05, 0x00]);
+
+const T_VERSION: Tag = Tag::new([0x80, 0x10, 0x02, 0x00]);
+const T_ALGORITHM: Tag = Tag::new([0x80, 0x11, 0x02, 0x00]);
+
+const T_CTLFILE_SHA: Tag = Tag::new([0x80, 0x12, 0x05, 0x00]);
+const T_CTLFILE_MAC: Tag = Tag::new([0x80, 0x13, 0x05, 0x00]);
+const T_CATALOG_SHA: Tag = Tag::new([0x80, 0x14, 0x05, 0x00]);
+const T_CATALOG_MAC: Tag = Tag::new([0x80, 0x15, 0x05, 0x00]);
+const T_PROP0005_SHA: Tag = Tag::new([0x00, 0x16, 0x05, 0x00]);
+const T_PROP0005_MAC: Tag = Tag::new([0x00, 0x17, 0x05, 0x00]);
+
+/// Value of `80100200` in every observed archive.
+const VERSION: u32 = 1;
+
+/// Value of `80110200`. It is an **algorithm identifier**, not a counter:
+/// writing 2 makes the client answer "a cryptographic operation cannot be made
+/// with this version".
+const ALGORITHM: u32 = 3;
+
+/// The secondary key, unwrapped from a **plaintext** `_ctlfile`.
+///
+/// Its only identified use is keying the seals, hence its place here. The
+/// caller supplies the archive key, which wraps it.
+pub fn seal_key(ctlfile_plain: &[u8], archive_key: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
+    let ctl = Tlv::parse(ctlfile_plain)?;
+    let block = ctl
+        .get_sub(T_BLOCK_1C)?
+        .ok_or(Error::MissingField("801c0600 (secondary key block)"))?;
+
+    let wrapped = block
+        .get(T_WRAPPED_KEY)
+        .ok_or(Error::MissingField("00e00500 (wrapped secondary key)"))?;
+    let iv: [u8; 16] = block
+        .get(T_WRAP_IV)
+        .ok_or(Error::MissingField("00e20500 (wrapping IV)"))?
+        .try_into()
+        .map_err(|_| Error::BadFieldSize {
+            field: "00e20500",
+            len: 0,
+            expected: "16",
+        })?;
+
+    let padded = crate::crypto::block::cbc_decrypt(archive_key, &iv, wrapped)?;
+    Ok(Zeroizing::new(crate::extract::strip_pkcs7(padded)?))
+}
+
+/// The two digests sealing one object: `(SHA-256, HMAC-SHA-256)`.
+pub fn pair(seal_key: &[u8], object: &[u8]) -> ([u8; 32], [u8; 32]) {
+    let mut sha = [0u8; 32];
+    sha.copy_from_slice(&Sha256::digest(object));
+    let mac = hmac_sha256(seal_key, &sha);
+    (sha, mac)
+}
+
+/// Builds the `_seals` property for the objects an archive carries.
+///
+/// `ctlfile_blob` is the `_ctlfile` **as stored**, obfuscation envelope
+/// included, not its plaintext.
+///
+/// `prop0005` is the stream of the auxiliary property set, when the archive
+/// has one. Passing `None` leaves its pair (`00160500`/`00170500`) out rather
+/// than sealing an object that is absent.
+pub fn build(
+    seal_key: &[u8],
+    ctlfile_blob: &[u8],
+    catalog: &[u8],
+    prop0005: Option<&[u8]>,
+) -> Vec<u8> {
+    fn field(tag: Tag, value: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + value.len());
+        out.extend_from_slice(&tag.0);
+        out.extend_from_slice(&(value.len() as u32).to_be_bytes());
+        out.extend_from_slice(value);
+        out
+    }
+
+    let (ctl_sha, ctl_mac) = pair(seal_key, ctlfile_blob);
+    let (cat_sha, cat_mac) = pair(seal_key, catalog);
+
+    let mut out = Vec::new();
+    out.extend(field(T_VERSION, &VERSION.to_be_bytes()));
+    out.extend(field(T_ALGORITHM, &ALGORITHM.to_be_bytes()));
+    out.extend(field(T_CTLFILE_SHA, &ctl_sha));
+    out.extend(field(T_CTLFILE_MAC, &ctl_mac));
+    out.extend(field(T_CATALOG_SHA, &cat_sha));
+    out.extend(field(T_CATALOG_MAC, &cat_mac));
+    if let Some(p) = prop0005 {
+        let (prop_sha, prop_mac) = pair(seal_key, p);
+        out.extend(field(T_PROP0005_SHA, &prop_sha));
+        out.extend(field(T_PROP0005_MAC, &prop_mac));
+    }
+    out
+}
+
+/// Builds the `~zedCFSTG_PGI_SEAL_STREAM` stream.
+///
+/// Its layout is decoded: an 8-byte little-endian header (a count and the
+/// payload length) then ordinary TLV, the whole padded with zeros to 8,192
+/// bytes, of which barely 148 are used.
+///
+/// ```text
+/// 80100200 = 1                 version
+/// 80110500 = FILETIME          creation date
+/// 80120600 { 80210200 = 1, 80220200 = 0x00100000, 80230200 = 2 }
+/// 80130600 { 80100200 = 1, 80120600 { 80300500 = 32-byte root digest } }
+/// ```
+///
+/// `root` may be left all zeros: [`finalize_container`] computes and patches it
+/// once the container is written, which is the only order that works: the
+/// digest covers the finished file.
+pub fn build_stream(root: &[u8], created_at_filetime: [u8; 8]) -> Vec<u8> {
+    fn field(tag: Tag, value: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(8 + value.len());
+        out.extend_from_slice(&tag.0);
+        out.extend_from_slice(&(value.len() as u32).to_be_bytes());
+        out.extend_from_slice(value);
+        out
+    }
+
+    const T_DATE: Tag = Tag::new([0x80, 0x11, 0x05, 0x00]);
+    const T_PARAMS: Tag = Tag::new([0x80, 0x12, 0x06, 0x00]);
+    const T_P1: Tag = Tag::new([0x80, 0x21, 0x02, 0x00]);
+    const T_SEGMENT_SIZE: Tag = Tag::new([0x80, 0x22, 0x02, 0x00]);
+    const T_P3: Tag = Tag::new([0x80, 0x23, 0x02, 0x00]);
+    const T_RECORDS: Tag = Tag::new([0x80, 0x13, 0x06, 0x00]);
+    const T_ROOT: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
+
+    /// Observed in every archive: 0x00100000, i.e. 1 MiB. Every fixture holds
+    /// less than that and carries exactly one root digest, which reads as one
+    /// digest per segment of this size.
+    const SEGMENT_SIZE: u32 = 0x0010_0000;
+    /// Size of the stream as the client allocates it, mostly zeros.
+    const STREAM_SIZE: usize = 8192;
+
+    let mut params = Vec::new();
+    params.extend(field(T_P1, &1u32.to_be_bytes()));
+    params.extend(field(T_SEGMENT_SIZE, &SEGMENT_SIZE.to_be_bytes()));
+    params.extend(field(T_P3, &2u32.to_be_bytes()));
+
+    let mut record = Vec::new();
+    record.extend(field(T_ROOT, root));
+
+    let mut records = Vec::new();
+    records.extend(field(T_VERSION, &1u32.to_be_bytes()));
+    records.extend(field(T_PARAMS, &record));
+
+    let mut payload = Vec::new();
+    payload.extend(field(T_VERSION, &1u32.to_be_bytes()));
+    payload.extend(field(T_DATE, &created_at_filetime));
+    payload.extend(field(T_PARAMS, &params));
+    payload.extend(field(T_RECORDS, &records));
+
+    let mut out = Vec::with_capacity(STREAM_SIZE);
+    out.extend_from_slice(&1u32.to_le_bytes());
+    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out.extend_from_slice(&payload);
+    out.resize(STREAM_SIZE, 0);
+    out
+}
+
+/// Byte the client writes over the seal stream's payload before hashing the
+/// container, so that the digest does not cover itself.
+pub const MASK: u8 = 0xa5;
+
+/// Size of the payload the mask covers: the 8-byte header plus 140 bytes of
+/// TLV.
+pub const PAYLOAD_LEN: usize = 148;
+
+/// Offset of the root digest inside the payload.
+const ROOT_OFFSET: usize = 116;
+
+/// Offset of the `80110500` date value inside the payload.
+const DATE_OFFSET: usize = 28;
+
+/// The root digest of a `~zedCFSTG_PGI_SEAL_STREAM`, if it parses.
+///
+/// Extracts the stored value; [`root_digest`] computes what it should be.
+pub fn stream_root(seal_stream: &[u8]) -> Option<Vec<u8>> {
+    const T_RECORDS: Tag = Tag::new([0x80, 0x13, 0x06, 0x00]);
+    const T_PARAMS: Tag = Tag::new([0x80, 0x12, 0x06, 0x00]);
+    const T_ROOT: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
+
+    // 8-byte little-endian header, then TLV.
+    let payload = seal_stream.get(8..)?;
+    let tlv = Tlv::parse(payload).ok()?;
+    let records = tlv.get_sub(T_RECORDS).ok()??;
+    let params = records.get_sub(T_PARAMS).ok()??;
+    params.get(T_ROOT).map(<[u8]>::to_vec)
+}
+
+/// The seal stream's root digest, computed over a whole container.
+///
+/// ```text
+/// root = HMAC-SHA-256(seal key, SHA-256(container, payload masked) || date)
+/// ```
+///
+/// The container is hashed **as a file**, every byte of it, which is why a
+/// rebuilt archive is rejected however faithfully its blobs are copied: the
+/// sector layout differs. The seal stream's own payload is masked with
+/// [`MASK`] so the digest does not cover itself, and the date is the stream's
+/// `80110500` field, which binds the digest to the moment it was taken.
+pub fn root_digest(container: &[u8], payload_at: usize, seal_key: &[u8]) -> Result<[u8; 32]> {
+    let end = payload_at
+        .checked_add(PAYLOAD_LEN)
+        .filter(|e| *e <= container.len())
+        .ok_or(Error::MissingField("seal stream payload inside the container"))?;
+
+    let date: [u8; 8] = container[payload_at + DATE_OFFSET..payload_at + DATE_OFFSET + 8]
+        .try_into()
+        .map_err(|_| Error::MissingField("80110500 (seal stream date)"))?;
+
+    let mut masked = container.to_vec();
+    masked[payload_at..end].fill(MASK);
+
+    let mut message = [0u8; 40];
+    message[..32].copy_from_slice(&Sha256::digest(&masked));
+    message[32..].copy_from_slice(&date);
+    Ok(hmac_sha256(seal_key, &message))
+}
+
+/// Finds the seal stream payload a container carries, by the bytes
+/// [`build_stream`] always writes at its start.
+///
+/// Searching beats computing the MS-CFB sector: the writer may place the
+/// stream anywhere, and the 20-byte prefix is specific enough that a second
+/// match means the container is not one of ours.
+pub fn find_payload(container: &[u8]) -> Result<usize> {
+    let mut prefix = Vec::with_capacity(20);
+    prefix.extend_from_slice(&1u32.to_le_bytes());
+    prefix.extend_from_slice(&140u32.to_le_bytes());
+    prefix.extend_from_slice(&T_VERSION.0);
+    prefix.extend_from_slice(&4u32.to_be_bytes());
+    prefix.extend_from_slice(&1u32.to_be_bytes());
+
+    let mut found = None;
+    for (i, w) in container.windows(prefix.len()).enumerate() {
+        if w == prefix.as_slice() {
+            if found.is_some() {
+                return Err(Error::MalformedTlv(
+                    "several seal stream payloads in the container".into(),
+                ));
+            }
+            found = Some(i);
+        }
+    }
+    found.ok_or(Error::MissingField("seal stream payload"))
+}
+
+/// Computes the root digest of a written container and patches it in.
+///
+/// Must run **after** the container is complete: the digest covers the file.
+/// Patching only the 32 digest bytes changes nothing the digest sees, since
+/// they sit inside the masked payload, which is what makes the scheme
+/// self-consistent rather than circular.
+pub fn finalize_container(path: &std::path::Path, seal_key: &[u8]) -> Result<()> {
+    let mut container = std::fs::read(path)?;
+    let at = find_payload(&container)?;
+    let root = root_digest(&container, at, seal_key)?;
+    container[at + ROOT_OFFSET..at + ROOT_OFFSET + 32].copy_from_slice(&root);
+    std::fs::write(path, &container)?;
+    Ok(())
+}
+
+/// Result of checking one sealed object.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// Both digests match: the object is the one the creator sealed.
+    Valid,
+    /// The object was modified, or the seals were not recomputed.
+    Altered,
+    /// No seal covers this object in this archive.
+    Absent,
+}
+
+/// Checks the seals of an archive's objects.
+///
+/// Returns one verdict per sealed object, in the order
+/// `_ctlfile`, `_catalog`, `prop0005`. `prop0005` is reported `Absent` when the
+/// caller does not supply it, which is the case for an archive oxzed produced.
+pub fn verify(
+    seals_raw: &[u8],
+    seal_key: &[u8],
+    ctlfile_blob: &[u8],
+    catalog: &[u8],
+    prop0005: Option<&[u8]>,
+) -> Result<[(&'static str, Verdict); 3]> {
+    let seals = Tlv::parse(seals_raw)?;
+
+    let check = |sha_tag: Tag, mac_tag: Tag, object: Option<&[u8]>| -> Verdict {
+        let (Some(object), Some(want_sha), Some(want_mac)) =
+            (object, seals.get(sha_tag), seals.get(mac_tag))
+        else {
+            return Verdict::Absent;
+        };
+        let (sha, mac) = pair(seal_key, object);
+        if sha == want_sha && mac == want_mac {
+            Verdict::Valid
+        } else {
+            Verdict::Altered
+        }
+    };
+
+    Ok([
+        (
+            "_ctlfile",
+            check(T_CTLFILE_SHA, T_CTLFILE_MAC, Some(ctlfile_blob)),
+        ),
+        (
+            "_catalog",
+            check(T_CATALOG_SHA, T_CATALOG_MAC, Some(catalog)),
+        ),
+        ("prop0005", check(T_PROP0005_SHA, T_PROP0005_MAC, prop0005)),
+    ])
+}

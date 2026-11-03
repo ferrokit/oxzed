@@ -1,0 +1,67 @@
+# Tests
+
+```sh
+cargo test
+```
+
+Most tests are self-contained: they build archives with `oxzed` itself and
+check round trips, edge cases and hostile inputs.
+
+`seals.rs` is differential in a narrower way than the others: rather than
+comparing plaintext, it recomputes the six `_seals` digests of each fixture and
+compares them with what the official client wrote. It is what keeps
+`src/seals.rs` from resting on a single run of `examples/seal_search.rs`.
+
+The **differential** tests need archives produced by the official client. Those
+fixtures live in `tests/fixtures/`, which is **not versioned**, they contain
+encrypted material, and the proprietary client cannot be redistributed. Tests
+that depend on a missing fixture print a notice and skip themselves, so a fresh
+clone still passes.
+
+## Fixtures
+
+All produced by ZED! FREE 2025.1.14 (Ubuntu 22.04 package) in the sandbox
+described in `tools/README.md`. Throwaway test credentials, also present in the
+test code:
+
+- login: `oxidezed`: the project's earlier name, stored inside the fixture
+  archives as data; the tests check it, so it is kept as is.
+- password: `ChangeMe!`
+
+| file | content | what it exercises |
+|---|---|---|
+| `test1.zed` | `hello.txt` (17 B), `notes.txt` (30 B), `random.bin` (4,096 B) | basic extraction, re-encryption byte for byte |
+| `test2.zed` | `hello.txt` | comparison of two independent archives: constants vs per-archive values |
+| `test3.zed` | 12 edge-case files + one subdirectory | size boundaries, empty file, `is_dir` |
+| `test4.zed` | two nested directories with the same name, two files with the same name, an empty directory | topological ordering of the hierarchy |
+
+Plaintext references, compared byte for byte by the tests:
+
+- `test1-plain/`: the three files of `test1.zed` (`test2.zed` reuses `hello.txt`);
+- `test3-plain/`: the twelve edge-case files, also reused by `test4.zed`.
+
+`test3-plain/` holds:
+
+| file | size | purpose |
+|---|---|---|
+| `vide.bin` | 0 B | empty plaintext still yields an 8-byte zlib stream |
+| `un_octet.bin` | 1 B | smallest non-empty content |
+| `taille_15/16/17.bin` | 15–17 B | CTS → STREAM fallback at 16 bytes |
+| `taille_511/512/513.bin` | 511–513 B | 512-byte chunk boundary |
+| `gros_incompressible.bin` | 100,000 B | many chunks, zlib expansion |
+| `gros_nuls.bin` | 100,000 B | extreme compression |
+| `nom avec espaces.bin` | 300 B | non-trivial file name |
+| `accentue.txt` | 24 B | readable text |
+
+The file and directory names are French because they are the actual names
+stored in the fixtures; the tests compare against them.
+
+## Regenerating them
+
+1. Build the sandbox: `tools/sandbox-setup.sh` (needs the ZED! FREE `.deb` in
+   `sandbox/`).
+2. Copy the plaintext files into the container, start the client, and create
+   the archive through its interface, driven with `tools/zed_drive.py`
+   (accessibility) and `xdotool` (toolbar). `tools/README.md` explains why both
+   are needed.
+3. Copy the resulting `.zed` back into `tests/fixtures/`.

@@ -1,0 +1,73 @@
+---
+title: The .zed archive format
+description: The .zed encrypted archive format of Prim'X ZED!, documented by observing the 2025 client.
+template: splash
+hero:
+  title: oxzed
+  tagline: The .zed encrypted archive format of Prim'X ZED!, documented by observing the official 2025 client.
+  actions:
+    - text: Install and use
+      link: /usage/
+      icon: right-arrow
+    - text: Understand the format
+      link: /format/overview/
+      icon: open-book
+      variant: minimal
+    - text: The official client
+      link: /client/zed-free/
+      icon: open-book
+      variant: minimal
+---
+
+import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Interoperability only">
+	oxzed is meant for archives you own or are authorised to open, and always
+	requires the archive's password. It is not affiliated with Prim'X. See the
+	[legal notice](/legal/).
+</Aside>
+
+A `.zed` archive is the equivalent of an encrypted `.zip` with several
+recipients: each file is encrypted with an **archive key**, which is itself
+encrypted separately for each access entry (password, RSA certificate).
+
+This documentation describes the format as it is **actually produced** by the
+ZED! 2025.1 client, and not only as described by the 2017 reverse engineering.
+Every statement rests either on a cited source or on a reproducible observation
+of the official client.
+
+<CardGrid>
+	<Card title="The format" icon="document">
+		MS-CFB container, OLEPS metadata, TLV structures, AES encryption in 512-byte
+		chunks, password access entries derived with PKCS#12.
+	</Card>
+	<Card title="What 2017 did not say" icon="warning">
+		Seven differences between the 2017 specification and 2025 archives,
+		including a per-file IV, which makes the reference extractor inoperative.
+	</Card>
+	<Card title="The client" icon="laptop">
+		The free client, how each result is checked against it, and the sandbox
+		used to drive it.
+	</Card>
+	<Card title="The sources" icon="open-book">
+		Sylvain Beucler's specification, Loïc Dachary's extractor, the RFCs and
+		Microsoft standards, and the observation logs.
+	</Card>
+</CardGrid>
+
+## Implementation status
+
+The `oxzed` tool, written in Rust, accompanies this documentation.
+
+| | |
+|---|---|
+| List an archive without a secret | ✅ |
+| Extract | ✅ byte-for-byte identical to the original plaintext |
+| Re-encrypt | ✅ byte-for-byte identical to the official client's streams |
+| Create an archive | ✅ opened by the official client with no alteration warning |
+
+<LinkCard
+	title="Differences from the 2017 specification"
+	description="The summary of the findings: what changed, and how it was established."
+	href="/format/divergences/"
+/>

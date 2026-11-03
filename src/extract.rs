@@ -1,0 +1,289 @@
+//! Password authentication and content decryption.
+
+use std::io::Read;
+
+use zeroize::Zeroizing;
+
+use crate::cfb::Container;
+use crate::crypto::kdf::{self, Purpose};
+use crate::crypto::{block, stream};
+use crate::error::{Error, Result};
+use crate::meta::{Access, AccessKind, Entry, Metadata};
+
+/// Decrypted archive key. Wiped from memory when dropped.
+pub type ArchiveKey = Zeroizing<Vec<u8>>;
+
+/// Checks the password and decrypts the archive key.
+///
+/// Authentication happens in two steps, as the format intends: a PBA
+/// derivation yields a verifier compared with `pba_checksum`, then a PBE
+/// derivation yields the key and IV that decrypt the archive key.
+///
+/// The verifier tells "wrong password" apart from a corrupt archive, instead
+/// of letting decryption produce inconsistent bytes.
+pub fn unlock(meta: &Metadata, login: Option<&str>, password: &str) -> Result<ArchiveKey> {
+    let access = pick_access(meta, login)?;
+
+    let AccessKind::Password {
+        hashfunc,
+        hashfunc_code,
+        pbe_iter,
+        pba_iter,
+        pbe_salt,
+        pba_salt,
+        pba_checksum,
+    } = &access.kind
+    else {
+        return Err(Error::UnsupportedAccess(
+            "this access entry uses an RSA key; certificate access is not implemented yet".into(),
+        ));
+    };
+
+    let hash = hashfunc.ok_or_else(|| Error::UnsupportedValue {
+        field: "pkcs12_hashfunc",
+        value: hashfunc_code.unwrap_or(0),
+    })?;
+    let pbe_iter = pbe_iter.ok_or(Error::MissingField("pbe_iter"))?;
+    let pba_iter = pba_iter.ok_or(Error::MissingField("pba_iter"))?;
+
+    // PBA, password check.
+    let check = kdf::derive(
+        hash,
+        password,
+        Purpose::Mac,
+        pba_checksum.len().max(8),
+        pba_salt,
+        pba_iter,
+    );
+    if check.as_slice() != pba_checksum.as_slice() {
+        return Err(Error::WrongPassword);
+    }
+
+    // PBE, key and IV decrypting the archive key.
+    let iv = kdf::derive(hash, password, Purpose::Iv, 16, pbe_salt, pbe_iter);
+    let user_key = kdf::derive(hash, password, Purpose::Key, 32, pbe_salt, pbe_iter);
+
+    // The derived key is always 32 bytes; it is truncated to the archive's
+    // actual strength (16 for AES-128).
+    let strength = meta.global.strength_bytes as usize;
+    let user_key = user_key.get(..strength).ok_or(Error::UnsupportedValue {
+        field: "encryption_strength",
+        value: meta.global.strength_bytes,
+    })?;
+
+    let iv: [u8; 16] = iv.as_slice().try_into().map_err(|_| Error::BadFieldSize {
+        field: "derived IV",
+        len: iv.len(),
+        expected: "16",
+    })?;
+
+    // The only part of the format that uses padding: PKCS#7.
+    let padded = block::cbc_decrypt(user_key, &iv, &access.files_key_ciphertext)?;
+    Ok(Zeroizing::new(strip_pkcs7(padded)?))
+}
+
+fn pick_access<'a>(meta: &'a Metadata, login: Option<&str>) -> Result<&'a Access> {
+    match login {
+        Some(l) => meta
+            .access
+            .iter()
+            .find(|a| a.login == l)
+            .ok_or_else(|| Error::NoSuchUser(l.to_string())),
+        None => {
+            let mut pw = meta
+                .access
+                .iter()
+                .filter(|a| matches!(a.kind, AccessKind::Password { .. }));
+            match (pw.next(), pw.next()) {
+                (Some(a), None) => Ok(a),
+                (Some(_), Some(_)) => Err(Error::AmbiguousUser(
+                    meta.access.iter().map(|a| a.login.clone()).collect(),
+                )),
+                (None, _) => Err(Error::UnsupportedAccess(
+                    "no password access entry in this archive".into(),
+                )),
+            }
+        }
+    }
+}
+
+pub(crate) fn strip_pkcs7(mut data: Vec<u8>) -> Result<Vec<u8>> {
+    let pad = *data
+        .last()
+        .ok_or_else(|| Error::MalformedTlv("decrypted archive key is empty".into()))?
+        as usize;
+    if pad == 0 || pad > 16 || pad > data.len() {
+        return Err(Error::MalformedTlv(format!(
+            "invalid PKCS#7 padding ({pad}) on the archive key"
+        )));
+    }
+    data.truncate(data.len() - pad);
+    Ok(data)
+}
+
+/// Decrypts the real name of an entry, **as stored**.
+///
+/// The name comes from the archive, i.e. from a source the caller does not
+/// control: it may contain path separators, `..`, control characters or a
+/// reserved name. To write to disk, use [`safe_filename`] instead.
+pub fn filename(meta: &Metadata, key: &[u8], entry: &Entry) -> Result<String> {
+    let mode = meta.global.mode.ok_or(Error::UnsupportedValue {
+        field: "encryption_mode",
+        value: meta.global.mode_code,
+    })?;
+    let iv = entry_iv(meta, entry)?;
+    let raw = mode.decrypt(key, &iv, &entry.filename_ciphertext)?;
+    Ok(crate::tlv::as_utf16(&raw))
+}
+
+fn files_iv(meta: &Metadata) -> Result<[u8; 16]> {
+    meta.global
+        .files_iv
+        .as_slice()
+        .try_into()
+        .map_err(|_| Error::BadFieldSize {
+            field: "files_iv",
+            len: meta.global.files_iv.len(),
+            expected: "16",
+        })
+}
+
+/// Per-entry IV: `files_iv XOR file_id`.
+///
+/// **Diverges from the 2017 specification and from `zedie.py`**, which use
+/// `files_iv` as is for every file. ZED! 2025 archives diversify the IV per
+/// file. Deduced by solving: in CBC, known plaintext and ciphertext give the
+/// IV, and XORing the result with `files_iv` reproduces exactly the `file_id`
+/// of the fixture's three files. Validated by byte-for-byte extraction (see
+/// `tests/roundtrip.rs`).
+///
+/// This also explains the spec's remark that "all files share the same IV":
+/// it was only true of the 2017 versions.
+fn entry_iv(meta: &Metadata, entry: &Entry) -> Result<[u8; 16]> {
+    let base = files_iv(meta)?;
+    let id: [u8; 16] = entry
+        .file_id
+        .as_slice()
+        .try_into()
+        .map_err(|_| Error::BadFieldSize {
+            field: "file_id",
+            len: entry.file_id.len(),
+            expected: "16",
+        })?;
+    let mut iv = base;
+    for (b, k) in iv.iter_mut().zip(id) {
+        *b ^= k;
+    }
+    Ok(iv)
+}
+
+/// Decrypts an entry's name and rejects those that would allow writing
+/// outside the destination directory.
+///
+/// Rejected: path separators (both kinds), `.` and `..`, empty names, control
+/// characters, and Windows-style absolute paths (`C:` ...). Rejecting is
+/// preferred over sanitising: a silently altered name would mislead the user
+/// about what was extracted.
+pub fn safe_filename(meta: &Metadata, key: &[u8], entry: &Entry) -> Result<String> {
+    let name = filename(meta, key, entry)?;
+    let reject = |reason: &str| {
+        Err(Error::UnsafeFilename {
+            name: name.clone(),
+            reason: reason.to_string(),
+        })
+    };
+
+    if name.is_empty() {
+        return reject("empty name");
+    }
+    if name.contains('/') || name.contains('\\') {
+        return reject("contains a path separator");
+    }
+    if name == "." || name == ".." {
+        return reject("refers to the parent or current directory");
+    }
+    if name.chars().any(char::is_control) {
+        return reject("contains a control character");
+    }
+    // `C:stuff` would be interpreted as an absolute path on Windows.
+    if name.len() >= 2 && name.as_bytes()[1] == b':' {
+        return reject("looks like a Windows absolute path");
+    }
+    Ok(name)
+}
+
+/// Decrypts and decompresses a file's content.
+///
+/// The stream is split into 512-byte chunks, each encrypted with its own IV
+/// derived from the chunk number. The resulting plaintext is a single zlib
+/// stream that crosses chunk boundaries, so it is decompressed as a whole
+/// rather than chunk by chunk.
+pub fn file_contents(
+    container: &mut Container,
+    meta: &Metadata,
+    key: &[u8],
+    entry: &Entry,
+) -> Result<Vec<u8>> {
+    let compressed = file_compressed(container, meta, key, entry)?;
+    let mut out = Vec::new();
+    flate2::read::ZlibDecoder::new(compressed.as_slice())
+        .read_to_end(&mut out)
+        .map_err(|e| Error::Decompression(e.to_string()))?;
+    Ok(out)
+}
+
+/// Decrypts a file's stream without decompressing it.
+///
+/// Exposed so that re-encryption can be checked byte for byte: comparing
+/// decompressed plaintext would prove nothing about our encryption layer,
+/// since two zlib compressors rarely produce the same bytes.
+pub fn file_compressed(
+    container: &mut Container,
+    meta: &Metadata,
+    key: &[u8],
+    entry: &Entry,
+) -> Result<Vec<u8>> {
+    let mode = meta.global.mode.ok_or(Error::UnsupportedValue {
+        field: "encryption_mode",
+        value: meta.global.mode_code,
+    })?;
+    let iv = entry_iv(meta, entry)?;
+
+    let name = entry
+        .stream_name()
+        .ok_or_else(|| Error::MalformedTlv("file_id is not 16 bytes".into()))?;
+    let encrypted = container
+        .read_stream(&name)?
+        .ok_or(Error::MissingStream(name))?;
+
+    let mut compressed = Vec::with_capacity(encrypted.len());
+    for (n, chunk) in encrypted.chunks(stream::CHUNK).enumerate() {
+        let chunk_iv = stream::chunk_iv(key, &iv, n as u64)?;
+        compressed.extend(mode.decrypt(key, &chunk_iv, chunk)?);
+    }
+    Ok(compressed)
+}
+
+/// Re-encrypts a file stream, the exact inverse of [`file_compressed`].
+///
+/// Used for archive creation, and to prove that our encryption reproduces the
+/// official client's byte for byte.
+pub fn encrypt_stream(
+    meta: &Metadata,
+    key: &[u8],
+    entry: &Entry,
+    compressed: &[u8],
+) -> Result<Vec<u8>> {
+    let mode = meta.global.mode.ok_or(Error::UnsupportedValue {
+        field: "encryption_mode",
+        value: meta.global.mode_code,
+    })?;
+    let iv = entry_iv(meta, entry)?;
+
+    let mut out = Vec::with_capacity(compressed.len());
+    for (n, chunk) in compressed.chunks(stream::CHUNK).enumerate() {
+        let chunk_iv = stream::chunk_iv(key, &iv, n as u64)?;
+        out.extend(mode.encrypt(key, &chunk_iv, chunk)?);
+    }
+    Ok(out)
+}

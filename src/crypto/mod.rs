@@ -1,0 +1,110 @@
+//! ZED! cryptographic primitives.
+
+pub mod block;
+pub mod cts;
+pub mod kdf;
+pub mod mac;
+pub mod stream;
+
+use crate::error::Result;
+
+/// Ciphertext shorter than 17 bytes: the format mandates "STREAM" whatever
+/// the declared mode, because CTS requires at least two blocks.
+const CTS_MIN: usize = 16;
+
+impl EncryptionMode {
+    /// Decrypts according to the archive mode, applying the fallback rule.
+    pub fn decrypt(self, key: &[u8], iv: &[u8; 16], data: &[u8]) -> Result<Vec<u8>> {
+        match self {
+            Self::CbcStream => stream::decrypt(key, iv, data),
+            Self::CbcCts if data.len() <= CTS_MIN => stream::decrypt(key, iv, data),
+            Self::CbcCts => cts::decrypt(key, iv, data),
+        }
+    }
+
+    /// Encrypts according to the archive mode, applying the same rule.
+    pub fn encrypt(self, key: &[u8], iv: &[u8; 16], data: &[u8]) -> Result<Vec<u8>> {
+        match self {
+            Self::CbcStream => stream::encrypt(key, iv, data),
+            Self::CbcCts if data.len() <= CTS_MIN => stream::encrypt(key, iv, data),
+            Self::CbcCts => cts::encrypt(key, iv, data),
+        }
+    }
+}
+
+/// Static AES-128 key obfuscating the `_ctlfile`.
+///
+/// This is not a user secret: it is published in the specification and
+/// protects nothing but the readability of the access list. It allows reading
+/// an archive's metadata **without a password**.
+///
+/// Verified valid on a ZED! FREE 2025.1.14 archive.
+pub const CTLFILE_STATIC_KEY: [u8; 16] = [
+    0x37, 0xF1, 0x3C, 0xF8, 0x1C, 0x78, 0x0A, 0xF2, 0x6B, 0x6A, 0x52, 0x65, 0x4F, 0x79, 0x4A, 0xEF,
+];
+
+/// Version of the `_ctlfile` envelope, written right after the opening
+/// delimiter.
+///
+/// The 2017 specification states `0100`; archives produced by the 2025 client
+/// carry **`0200`**, and that client **rejects** an archive marked `0100`
+/// ("Invalid or unsupported encrypted data"). Reading accepts both; writing
+/// emits version 2.
+pub const CTLFILE_VERSION_LEGACY: [u8; 2] = [0x01, 0x00];
+pub const CTLFILE_VERSION: [u8; 2] = [0x02, 0x00];
+
+/// Static delimiter framing the `_ctlfile`.
+pub const CTLFILE_DELIMITER: [u8; 16] = [
+    0x07, 0x65, 0x92, 0x1A, 0x2A, 0x07, 0x74, 0x53, 0x47, 0x52, 0x07, 0x33, 0x61, 0x71, 0x93, 0x00,
+];
+
+/// Global encryption mode of the archive (`encryption_mode` field).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncryptionMode {
+    /// 103, "STREAM" end-of-stream handler.
+    CbcStream,
+    /// 104, ciphertext stealing (CBC-CS3).
+    CbcCts,
+}
+
+impl EncryptionMode {
+    pub fn from_code(code: u32) -> Option<Self> {
+        match code {
+            103 => Some(Self::CbcStream),
+            104 => Some(Self::CbcCts),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::CbcStream => "AES-CBC-STREAM",
+            Self::CbcCts => "AES-CBC-CTS",
+        }
+    }
+}
+
+/// Hash function underlying the PKCS#12 derivation (`pkcs12_hashfunc`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HashFunc {
+    Sha1,
+    Sha256,
+}
+
+impl HashFunc {
+    pub fn from_code(code: u32) -> Option<Self> {
+        match code {
+            21 => Some(Self::Sha1),
+            22 => Some(Self::Sha256),
+            // No other code has been observed: we reject rather than guess.
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Sha1 => "SHA-1",
+            Self::Sha256 => "SHA-256",
+        }
+    }
+}

@@ -1,0 +1,21 @@
+# --- Secrets and sensitive material: NEVER commit ---
+# Real archives and fixtures
+*.zed
+tests/fixtures/
+# Keys, certificates, passwords
+*.pem
+*.der
+*.pfx
+*.p12
+*.key
+secrets/
+passwords*
+
+# --- Proprietary Prim'X binary: not redistributable ---
+*.deb
+sandbox/
+references/*.zip
+
+# --- Rust ---
+/target/
+**/*.rs.bk
