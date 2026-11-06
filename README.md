@@ -59,11 +59,15 @@ Keep another copy of anything that matters.
 ## Documentation
 
 The format, the official client and the sources are documented in a
-[Starlight](https://starlight.astro.build) site, in English, under `doc/`:
+[Starlight](https://starlight.astro.build) site, in English, published at
+**<https://aydev-fr.github.io/oxzed/>** and kept under `doc/`:
 
 ```sh
-cd doc && npm install && npm run dev      # http://localhost:4321
+cd doc && npm install && npm run dev      # http://localhost:4321/oxzed/
 ```
+
+Every push to `main` rebuilds and redeploys the site through
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml).
 
 ## Installation
 

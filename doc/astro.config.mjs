@@ -1,9 +1,27 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { satteri } from '@astrojs/markdown-satteri';
+import baseLinks from './plugins/base-links.mjs';
+
+// GitHub Pages serves a project page from https://<owner>.github.io/<repo>/.
+// The defaults are the published location, so a local `npm run build` matches
+// what CI produces; the deploy workflow overrides them with values derived
+// from the repository, which keeps forks correct without editing this file.
+const site = process.env.OXZED_SITE || 'https://aydev-fr.github.io';
+const base = process.env.OXZED_BASE || '/oxzed';
 
 // https://astro.build/config
 export default defineConfig({
+	site,
+	base,
+	markdown: {
+		// Sätteri is Astro's default Markdown processor; naming it explicitly is
+		// what lets the pipeline be extended. The pages link to each other with
+		// root-absolute paths, and this keeps them working under `base`.
+		// See plugins/base-links.mjs.
+		processor: satteri({ hastPlugins: [baseLinks({ base })] }),
+	},
 	integrations: [
 		starlight({
 			title: 'oxzed',
