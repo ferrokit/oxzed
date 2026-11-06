@@ -36,14 +36,20 @@ jobs:
 
       - run: npm ci
 
+      # A project page is served from https://<owner>.github.io/<repo>/, with
+      # the owner lowercased (AYDEV-FR -> aydev-fr) and the repository name
+      # kept as it is. Deriving both here keeps a fork correct without editing
+      # doc/astro.config.mjs. For a custom domain or an <owner>.github.io
+      # repository, drop this step and set `site` in that file instead.
+      - name: Resolve the published URL
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY" | cut -d/ -f1 | tr '[:upper:]' '[:lower:]')
+          repo=$(printf '%s' "$GITHUB_REPOSITORY" | cut -d/ -f2)
+          echo "OXZED_SITE=https://$owner.github.io" >> "$GITHUB_ENV"
+          echo "OXZED_BASE=/$repo" >> "$GITHUB_ENV"
+
       - name: Build
         run: npm run build
-        env:
-          # A project page is served from https://<owner>.github.io/<repo>/.
-          # For a custom domain or an <owner>.github.io repository, drop these
-          # two variables and set `site` in doc/astro.config.mjs instead.
-          OXZED_SITE: https://${{ github.repository_owner }}.github.io
-          OXZED_BASE: /${{ github.event.repository.name }}
 
       - uses: actions/upload-pages-artifact@v5
         with:
