@@ -9,6 +9,17 @@ the key that decrypts this copy.
 
 ## Password access
 
+Two derivations exist, chosen by `pkcs12_hashfunc`:
+
+| code | derivation | written by |
+|---|---|---|
+| **21** | PKCS#12 over SHA-1 | the 2017 specification |
+| **22** | PKCS#12 over SHA-256 | ZED! FREE 2025.1.14 |
+| **43** | PBKDF2 with HMAC-SHA-512 | ZED! FREE 2026.3.6 |
+
+The 2026 client still reads code 22. Both use the same salts and iteration
+counts.
+
 ### PKCS#12 derivation
 
 Three values are derived from the password using the method of
@@ -32,6 +43,38 @@ does not use HMAC.
 The RFC requires the password to be encoded in **big-endian UTF-16**, followed
 by a null character. The rest of the format is UTF-16LE: this is a classic
 mistake.
+:::
+
+### PBKDF2 derivation
+
+Code **43** is plain **PBKDF2 (RFC 8018) with HMAC-SHA-512**, and everything
+the two cautions above say is reversed: it does use HMAC, and the password goes
+in as **UTF-8**, with no terminator.
+
+PBKDF2 has no identifier byte. The verifier is told apart from the key by its
+salt, and the IV follows the key in the same output:
+
+| use | derivation | bytes taken |
+|---|---|---|
+| verifier (PBA) | `PBKDF2(password, pba_salt, pba_iter)` | the first 8 |
+| user key | `PBKDF2(password, pbe_salt, pbe_iter)` | the first 16 (AES-128) or 32 (AES-256) |
+| IV | the same output | the 16 after the key |
+
+In the access entry, the field `80750200` is 43 as well, where it is 12 beside
+code 22.
+
+:::note[How it was found]
+An archive created in ZED! FREE 2026.3.6 could not be opened: code 43 was
+unknown. With the password known, the 8-byte verifier was tried against the
+PKCS#12 method and PBKDF2 over a dozen hash functions and six password
+encodings: only PBKDF2-HMAC-SHA-512 over UTF-8 produces it. The key was then
+located by the PKCS#7 padding of the decrypted archive key, and the IV by
+trying every 16-byte window of the output until the archive key decrypted the
+file names: offset 16 on an AES-128 archive, and nowhere else.
+
+That the IV follows the key, rather than sitting at offset 16, was settled in
+AES-256, which the free client cannot write but can read: it opens an oxzed
+archive built with the IV at offset 32.
 :::
 
 ### Opening the archive

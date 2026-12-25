@@ -84,11 +84,18 @@ impl EncryptionMode {
     }
 }
 
-/// Hash function underlying the PKCS#12 derivation (`pkcs12_hashfunc`).
+/// Password derivation named by `pkcs12_hashfunc`.
+///
+/// The field's name dates from when it only chose the hash of the PKCS#12
+/// derivation. Code 43 selects a different derivation altogether.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HashFunc {
+    /// PKCS#12 appendix B over SHA-1.
     Sha1,
+    /// PKCS#12 appendix B over SHA-256.
     Sha256,
+    /// PBKDF2 with HMAC-SHA-512, what ZED! FREE 2026.3.6 writes.
+    Pbkdf2Sha512,
 }
 
 impl HashFunc {
@@ -96,15 +103,18 @@ impl HashFunc {
         match code {
             21 => Some(Self::Sha1),
             22 => Some(Self::Sha256),
-            // No other code has been observed: we reject rather than guess.
+            // Established on archives written by ZED! FREE 2026.3.6, see
+            // `kdf::pbkdf2_hmac_sha512`.
+            43 => Some(Self::Pbkdf2Sha512),
             _ => None,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Sha1 => "SHA-1",
-            Self::Sha256 => "SHA-256",
+            Self::Sha1 => "PKCS#12 SHA-1",
+            Self::Sha256 => "PKCS#12 SHA-256",
+            Self::Pbkdf2Sha512 => "PBKDF2 HMAC-SHA-512",
         }
     }
 }

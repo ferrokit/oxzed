@@ -5,7 +5,7 @@ use std::io::Read;
 use zeroize::Zeroizing;
 
 use crate::cfb::Container;
-use crate::crypto::kdf::{self, Purpose};
+use crate::crypto::kdf;
 use crate::crypto::{block, stream};
 use crate::error::{Error, Result};
 use crate::meta::{Access, AccessKind, Entry, Metadata};
@@ -46,39 +46,33 @@ pub fn unlock(meta: &Metadata, login: Option<&str>, password: &str) -> Result<Ar
     let pbe_iter = pbe_iter.ok_or(Error::MissingField("pbe_iter"))?;
     let pba_iter = pba_iter.ok_or(Error::MissingField("pba_iter"))?;
 
-    // PBA, password check.
-    let check = kdf::derive(
+    // The key is cut to the archive's actual strength (16 for AES-128).
+    let strength = meta.global.strength_bytes as usize;
+    if !matches!(strength, 16 | 24 | 32) {
+        return Err(Error::UnsupportedValue {
+            field: "encryption_strength",
+            value: meta.global.strength_bytes,
+        });
+    }
+
+    // PBA for the password check, PBE for the key and IV decrypting the
+    // archive key.
+    let derived = kdf::password_keys(
         hash,
         password,
-        Purpose::Mac,
+        strength,
         pba_checksum.len().max(8),
+        pbe_salt,
+        pbe_iter,
         pba_salt,
         pba_iter,
     );
-    if check.as_slice() != pba_checksum.as_slice() {
+    if derived.verifier.as_slice() != pba_checksum.as_slice() {
         return Err(Error::WrongPassword);
     }
 
-    // PBE, key and IV decrypting the archive key.
-    let iv = kdf::derive(hash, password, Purpose::Iv, 16, pbe_salt, pbe_iter);
-    let user_key = kdf::derive(hash, password, Purpose::Key, 32, pbe_salt, pbe_iter);
-
-    // The derived key is always 32 bytes; it is truncated to the archive's
-    // actual strength (16 for AES-128).
-    let strength = meta.global.strength_bytes as usize;
-    let user_key = user_key.get(..strength).ok_or(Error::UnsupportedValue {
-        field: "encryption_strength",
-        value: meta.global.strength_bytes,
-    })?;
-
-    let iv: [u8; 16] = iv.as_slice().try_into().map_err(|_| Error::BadFieldSize {
-        field: "derived IV",
-        len: iv.len(),
-        expected: "16",
-    })?;
-
     // The only part of the format that uses padding: PKCS#7.
-    let padded = block::cbc_decrypt(user_key, &iv, &access.files_key_ciphertext)?;
+    let padded = block::cbc_decrypt(&derived.key, &derived.iv, &access.files_key_ciphertext)?;
     Ok(Zeroizing::new(strip_pkcs7(padded)?))
 }
 
@@ -218,6 +212,11 @@ pub fn safe_filename(meta: &Metadata, key: &[u8], entry: &Entry) -> Result<Strin
 /// derived from the chunk number. The resulting plaintext is a single zlib
 /// stream that crosses chunk boundaries, so it is decompressed as a whole
 /// rather than chunk by chunk.
+///
+/// The catalog declares the plaintext size, and decompression **stops there**:
+/// a few kilobytes of zlib can otherwise expand to gigabytes, and the archive
+/// is an input the caller does not control. Content that runs past the
+/// declared size is an error, not a truncation.
 pub fn file_contents(
     container: &mut Container,
     meta: &Metadata,
@@ -226,9 +225,27 @@ pub fn file_contents(
 ) -> Result<Vec<u8>> {
     let compressed = file_compressed(container, meta, key, entry)?;
     let mut out = Vec::new();
-    flate2::read::ZlibDecoder::new(compressed.as_slice())
-        .read_to_end(&mut out)
-        .map_err(|e| Error::Decompression(e.to_string()))?;
+    let decoder = flate2::read::ZlibDecoder::new(compressed.as_slice());
+    match entry.size {
+        Some(declared) => {
+            // One byte more than declared is enough to tell an overrun.
+            decoder
+                .take(declared.saturating_add(1))
+                .read_to_end(&mut out)
+                .map_err(|e| Error::Decompression(e.to_string()))?;
+            if out.len() as u64 > declared {
+                return Err(Error::Decompression(format!(
+                    "content exceeds the {declared} bytes declared by the catalog"
+                )));
+            }
+        }
+        None => {
+            let mut decoder = decoder;
+            decoder
+                .read_to_end(&mut out)
+                .map_err(|e| Error::Decompression(e.to_string()))?;
+        }
+    }
     Ok(out)
 }
 

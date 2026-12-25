@@ -6,14 +6,16 @@ container is **cut off from the network**.
 
 ## Prerequisites
 
-The `.deb` package, not versioned, expected in `sandbox/`:
+The client package, not versioned, expected in `sandbox/`. Either flavour the
+publisher distributes works, and the container's distribution follows it:
 
-```
-sandbox/ZEDFREE-2025.1.14.Ubuntu22.04.amd64.deb
-```
+| package | container |
+|---|---|
+| `sandbox/ZEDFREE-<version>.Ubuntu22.04.amd64.deb` | `ubuntu:22.04`, installed with `dpkg` |
+| `sandbox/ZEDFREE-<version>.RockyLinux9.amd64.rpm` | `rockylinux:9`, installed with `dnf` |
 
-A container engine. The scripts take `podman` or `docker`, preferring `docker`
-when both are installed; `ENGINE=podman` forces the choice.
+A container engine. The scripts take `podman` or `docker`, using `docker` only
+when its daemon answers; `ENGINE=podman` forces the choice.
 
 On macOS, containers need a virtual machine, to be restarted after every host
 reboot:
@@ -31,8 +33,10 @@ tools/sandbox-setup.sh
 ```
 
 The script creates the `zedrecon` container, installs Qt, the graphical stack,
-accessibility and the client, then **removes the container from the network**.
-It prints a final status (X, dbus, network).
+accessibility and the client, then **rebuilds the container from its own
+snapshot with `--network none`**. Disconnecting it is not enough: a rootless
+podman container has no named network to leave, and stayed online. It prints a
+final status (X, dbus, network), and "network: cut" is the line to check.
 
 After a container restart, only files persist: restart the graphical stack.
 
@@ -54,6 +58,25 @@ docker exec -d zedrecon bash -c 'export DISPLAY=:99 \
 podman cp out.zed zedrecon:/work/oracle/out.zed
 tools/zed-open.sh /work/oracle/out.zed 'password'
 ```
+
+## Creating an archive in the client
+
+```sh
+podman cp hello.txt zedrecon:/work/in/hello.txt
+tools/zed-create.sh /work/out/ref.zed refuser 'password' /work/in/hello.txt
+podman cp zedrecon:/work/out/ref.zed .
+```
+
+The client has no command line beyond `zed_free [container.zed | -create]`, so
+the script drives its interface: the "Save As" dialog, the personal access key
+wizard on a fresh sandbox (which sets the login for good) or the password
+dialog afterwards, the "add files" toolbar button, then closing the tab, which
+is when the client commits its hidden working copy to the archive. Written
+against ZED! FREE 2026.3.6; `ADD_X`/`ADD_Y` move the toolbar click if another
+version lays it out differently.
+
+This is how the reference archives of `tests/client_2026.rs` were made, and
+what showed that 2026.3.6 derives keys with PBKDF2.
 
 ## Driving it
 
@@ -154,7 +177,7 @@ inside the box is not the host's `/tmp`, will not be found.
 
 ## What must not be versioned
 
-Covered by `.gitignore`: all of `sandbox/` (`.deb` packages, local data),
+Covered by `.gitignore`: all of `sandbox/` (`.deb` and `.rpm` packages, local data),
 `tests/fixtures/` (archives and plaintexts), `*.zed`, `*.pem`.
 
 The proprietary binary must not be redistributed.

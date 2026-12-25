@@ -72,6 +72,14 @@ pub enum Error {
     #[error("cycle in the directory hierarchy")]
     HierarchyCycle,
 
+    /// Two catalog entries share an identifier, or a directory carries the
+    /// identifier reserved for the root: the hierarchy is ambiguous.
+    #[error("invalid entry identifier in the catalog: {0}")]
+    InvalidEntryId(String),
+
+    #[error("two entries are named {0:?} in the same directory")]
+    DuplicateName(String),
+
     #[error("zlib decompression: {0}")]
     Decompression(String),
 }

@@ -360,7 +360,7 @@ fn directory_parent_of_itself_detected() {
 fn deep_hierarchy_stays_ordered() {
     // A chain of 200 directories, given in reverse order: the sort must still
     // place every parent before its child.
-    let ids: Vec<Vec<u8>> = (0..200u8).map(|i| vec![i; 16]).collect();
+    let ids: Vec<Vec<u8>> = (1..=200u8).map(|i| vec![i; 16]).collect();
     let mut entries: Vec<(Vec<u8>, Vec<u8>, bool)> = Vec::new();
     for i in (1..200).rev() {
         entries.push((ids[i].clone(), ids[i - 1].clone(), true));
@@ -387,4 +387,117 @@ fn deep_hierarchy_stays_ordered() {
 fn empty_hierarchy_is_accepted() {
     let meta = meta_with(Vec::new());
     assert!(meta.hierarchy_order().expect("empty is valid").is_empty());
+}
+
+#[test]
+fn directory_without_identifier_rejected() {
+    // No `file_id`, no `parent_id`: a root entry that is also its own child.
+    // Accepted, it sent the recursive listing into a stack overflow.
+    let meta = meta_with(vec![(Vec::new(), Vec::new(), true)]);
+    assert!(matches!(
+        meta.hierarchy_order(),
+        Err(Error::InvalidEntryId(_))
+    ));
+
+    let meta = meta_with(vec![(vec![0u8; 16], vec![0u8; 16], true)]);
+    assert!(matches!(
+        meta.hierarchy_order(),
+        Err(Error::InvalidEntryId(_))
+    ));
+}
+
+#[test]
+fn duplicate_identifiers_rejected() {
+    // The second directory is the child of the first and shares its
+    // identifier, hence also its own child.
+    let x = vec![4u8; 16];
+    let meta = meta_with(vec![(x.clone(), vec![0u8; 16], true), (x.clone(), x, true)]);
+    assert!(matches!(
+        meta.hierarchy_order(),
+        Err(Error::InvalidEntryId(_))
+    ));
+}
+
+#[test]
+fn entry_whose_parent_is_a_file_is_an_orphan() {
+    let file = vec![1u8; 16];
+    let meta = meta_with(vec![
+        (file.clone(), vec![0u8; 16], false),
+        (vec![2u8; 16], file, false),
+    ]);
+    assert!(
+        matches!(meta.hierarchy_order(), Err(Error::OrphanEntry(_))),
+        "a file is nobody's parent: this is an orphan, not a cycle"
+    );
+}
+
+#[test]
+fn absurd_oleps_counts_do_not_allocate() {
+    // The property count and the dictionary count are read from the file. At
+    // 0xffffffff they used to size an allocation of tens of gigabytes, which
+    // aborts the process instead of returning an error.
+    let valid = oxzed::oleps::build(&[1, 2, 3], &[4, 5, 6]).expect("building");
+
+    // NumProperties: 4 bytes into the property set, which starts at 48.
+    let mut props = valid.clone();
+    props[52..56].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(matches!(
+        oxzed::oleps::parse(&props),
+        Err(Error::MalformedOleps(_))
+    ));
+
+    // Dictionary entry count: 4 properties, hence an 8 + 4 * 8 byte table,
+    // then the 8-byte code page property, then the dictionary.
+    let at = 48 + 8 + 4 * 8 + 8;
+    assert_eq!(&valid[at..at + 4], &2u32.to_le_bytes(), "dictionary count");
+    let mut dict = valid;
+    dict[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(matches!(
+        oxzed::oleps::parse(&dict),
+        Err(Error::MalformedOleps(_))
+    ));
+}
+
+#[test]
+fn duplicate_input_names_refused_at_creation() {
+    let p = dir().join("duplicate_names.zed");
+    let inputs = vec![
+        Input {
+            name: "x.txt".into(),
+            data: b"one".to_vec(),
+        },
+        Input {
+            name: "x.txt".into(),
+            data: b"two".to_vec(),
+        },
+    ];
+    assert!(matches!(
+        oxzed::create::create(&p, "u", PASSWORD, &inputs),
+        Err(Error::DuplicateName(_))
+    ));
+}
+
+#[test]
+fn content_larger_than_declared_is_refused() {
+    // 100 kB of zeros compress to a few hundred bytes: the shape of a
+    // decompression bomb. The catalog's declared size bounds the output.
+    let p = dir().join("overrun.zed");
+    let inputs = vec![Input {
+        name: "zeros.bin".into(),
+        data: vec![0; 100_000],
+    }];
+    oxzed::create::create(&p, "u", PASSWORD, &inputs).expect("creation");
+
+    let mut meta = oxzed::read_metadata(&p).expect("metadata");
+    let key = extract::unlock(&meta, None, PASSWORD).expect("unlock");
+    let mut c = oxzed::cfb::Container::open(&p).expect("container");
+
+    let got = extract::file_contents(&mut c, &meta, &key, &meta.entries[0]).expect("content");
+    assert_eq!(got.len(), 100_000, "the declared size itself is accepted");
+
+    meta.entries[0].size = Some(1_000);
+    assert!(matches!(
+        extract::file_contents(&mut c, &meta, &key, &meta.entries[0]),
+        Err(Error::Decompression(_))
+    ));
 }

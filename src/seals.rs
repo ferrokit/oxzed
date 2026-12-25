@@ -63,15 +63,14 @@ pub fn seal_key(ctlfile_plain: &[u8], archive_key: &[u8]) -> Result<Zeroizing<Ve
     let wrapped = block
         .get(T_WRAPPED_KEY)
         .ok_or(Error::MissingField("00e00500 (wrapped secondary key)"))?;
-    let iv: [u8; 16] = block
+    let iv = block
         .get(T_WRAP_IV)
-        .ok_or(Error::MissingField("00e20500 (wrapping IV)"))?
-        .try_into()
-        .map_err(|_| Error::BadFieldSize {
-            field: "00e20500",
-            len: 0,
-            expected: "16",
-        })?;
+        .ok_or(Error::MissingField("00e20500 (wrapping IV)"))?;
+    let iv: [u8; 16] = iv.try_into().map_err(|_| Error::BadFieldSize {
+        field: "00e20500",
+        len: iv.len(),
+        expected: "16",
+    })?;
 
     let padded = crate::crypto::block::cbc_decrypt(archive_key, &iv, wrapped)?;
     Ok(Zeroizing::new(crate::extract::strip_pkcs7(padded)?))
@@ -158,16 +157,12 @@ pub fn build_stream(root: &[u8], created_at_filetime: [u8; 8]) -> Vec<u8> {
     const T_RECORDS: Tag = Tag::new([0x80, 0x13, 0x06, 0x00]);
     const T_ROOT: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
 
-    /// Observed in every archive: 0x00100000, i.e. 1 MiB. Every fixture holds
-    /// less than that and carries exactly one root digest, which reads as one
-    /// digest per segment of this size.
-    const SEGMENT_SIZE: u32 = 0x0010_0000;
     /// Size of the stream as the client allocates it, mostly zeros.
     const STREAM_SIZE: usize = 8192;
 
     let mut params = Vec::new();
     params.extend(field(T_P1, &1u32.to_be_bytes()));
-    params.extend(field(T_SEGMENT_SIZE, &SEGMENT_SIZE.to_be_bytes()));
+    params.extend(field(T_SEGMENT_SIZE, &(SEGMENT_SIZE as u32).to_be_bytes()));
     params.extend(field(T_P3, &2u32.to_be_bytes()));
 
     let mut record = Vec::new();
@@ -221,10 +216,14 @@ pub fn stream_root(seal_stream: &[u8]) -> Option<Vec<u8>> {
     params.get(T_ROOT).map(<[u8]>::to_vec)
 }
 
+/// Size of the segments the container is hashed in: 1 MiB, the value of the
+/// stream's `80220200` parameter.
+pub const SEGMENT_SIZE: usize = 0x0010_0000;
+
 /// The seal stream's root digest, computed over a whole container.
 ///
 /// ```text
-/// root = HMAC-SHA-256(seal key, SHA-256(container, payload masked) || date)
+/// root = HMAC-SHA-256(seal key, SHA-256(segment 0) || SHA-256(segment 1) || ... || date)
 /// ```
 ///
 /// The container is hashed **as a file**, every byte of it, which is why a
@@ -232,11 +231,19 @@ pub fn stream_root(seal_stream: &[u8]) -> Option<Vec<u8>> {
 /// sector layout differs. The seal stream's own payload is masked with
 /// [`MASK`] so the digest does not cover itself, and the date is the stream's
 /// `80110500` field, which binds the digest to the moment it was taken.
+///
+/// The file is cut into [`SEGMENT_SIZE`] pieces, the last one shorter, and
+/// each is hashed on its own. There is still **one** stored digest whatever
+/// the size: the segment hashes are concatenated into the HMAC's message, they
+/// are not stored. A container under 1 MiB has a single segment, and the
+/// formula reduces to `HMAC(key, SHA-256(container) || date)`.
 pub fn root_digest(container: &[u8], payload_at: usize, seal_key: &[u8]) -> Result<[u8; 32]> {
     let end = payload_at
         .checked_add(PAYLOAD_LEN)
         .filter(|e| *e <= container.len())
-        .ok_or(Error::MissingField("seal stream payload inside the container"))?;
+        .ok_or(Error::MissingField(
+            "seal stream payload inside the container",
+        ))?;
 
     let date: [u8; 8] = container[payload_at + DATE_OFFSET..payload_at + DATE_OFFSET + 8]
         .try_into()
@@ -245,9 +252,11 @@ pub fn root_digest(container: &[u8], payload_at: usize, seal_key: &[u8]) -> Resu
     let mut masked = container.to_vec();
     masked[payload_at..end].fill(MASK);
 
-    let mut message = [0u8; 40];
-    message[..32].copy_from_slice(&Sha256::digest(&masked));
-    message[32..].copy_from_slice(&date);
+    let mut message = Vec::with_capacity(masked.len().div_ceil(SEGMENT_SIZE) * 32 + 8);
+    for segment in masked.chunks(SEGMENT_SIZE) {
+        message.extend_from_slice(&Sha256::digest(segment));
+    }
+    message.extend_from_slice(&date);
     Ok(hmac_sha256(seal_key, &message))
 }
 

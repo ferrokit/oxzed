@@ -31,9 +31,13 @@ The full notice is in the documentation: [`doc/src/content/docs/legal.md`](doc/s
 | `extract` | ✅ **byte for byte identical** to the original plaintext |
 | `create` | ✅ archives the official client opens **without a warning** |
 
-Validated against the official client **ZED! FREE 2025.1.14**:
+Validated against the official client in two versions, **ZED! FREE 2025.1.14**
+and **ZED! FREE 2026.3.6**:
 
-- extraction byte for byte identical on four archives produced by the client;
+- extraction byte for byte identical on four archives produced by the 2025
+  client and two produced by the 2026 one, which derives the key from the
+  password differently (PBKDF2 with HMAC-SHA-512 instead of the PKCS#12
+  method);
 - our **re-encryption reproduces exactly** the streams the client wrote
   (compared at the compressed level, not at the plaintext level);
 - an archive produced by `create` **opens in the official client**, which
@@ -46,14 +50,21 @@ Validated against the official client **ZED! FREE 2025.1.14**:
 - the seal stream `~zedCFSTG_PGI_SEAL_STREAM` is **reproduced byte for byte**,
   root digest included:
   `HMAC-SHA-256(secondary key, SHA-256(container, seal payload masked with 0xa5) || date)`;
+- above 1 MiB the container is hashed **in 1 MiB segments**, whose SHA-256 are
+  concatenated in that message in place of the single one. This reproduces the
+  digest **ZED! FREE 2026.3.6** wrote in a 3 MB archive of its own, and that
+  client accepts what oxzed writes at 1 MiB and 2 MiB exactly, on two and three
+  segments, in AES-128 and AES-256;
 - **archives `create` produces are accepted by the official client with no
   alteration warning**: the condition under which it would set them read-only.
   Established on ZED! FREE 2025.1.14 running natively on x86-64, with an
   untouched client archive as control in the same session.
 
-What `create` does not cover: AES-256 is checked by round trip only, no
-official client producing it being available; access by RSA certificate is not
-implemented; and all of this is established against one client version.
+What `create` does not cover: AES-256 is checked by round trip and by reading
+back in the official client, no client producing it being available; access by
+RSA certificate is not implemented. Archives **larger than 1 MiB** and the
+PBKDF2 derivation were checked against ZED! FREE 2026.3.6 only: no 2025.1.14
+client was at hand when they were worked out.
 Keep another copy of anything that matters.
 
 ## Documentation
@@ -115,6 +126,9 @@ oxzed extract archive.zed -o out/                       # prompts
 pass show zed/archive | oxzed extract archive.zed -o out/ --password-stdin
 ```
 
+`create` asks for the password twice when it prompts: a typo there would
+produce an archive nobody can open.
+
 ### Inspect an archive
 
 ```sh
@@ -134,11 +148,14 @@ names are encrypted; `--with-names` decrypts them.
 oxzed extract archive.zed -o out/            # writes the files into out/
 oxzed extract archive.zed --dry-run          # decrypts everything, writes nothing
 oxzed extract archive.zed -o out/ -l alice   # chooses the access entry
+oxzed extract archive.zed -o out/ --overwrite  # replaces existing files
 ```
 
 `--login` is only needed when an archive has several password access entries.
 Extraction refuses entry names that would write outside the target directory,
-and checks every decrypted file against the size recorded in the catalog.
+checks every decrypted file against the size recorded in the catalog, and
+stops rather than replace a file that already exists, unless `--overwrite` is
+given.
 
 | error message | meaning |
 |---|---|
@@ -149,12 +166,16 @@ and checks every decrypted file against the size recorded in the catalog.
 | `metadata stream missing: not a .zed archive ...` | an MS-CFB file that is not a `.zed` archive |
 | `unsupported value for ..., unknown format version` | a format variant this tool does not know |
 | `dangerous file name in the archive ...` | an entry name that would escape the target directory |
+| `... already exists; use --overwrite to replace it` | extraction would replace a file |
+| `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` |
+| `invalid entry identifier in the catalog ...` | a malformed hierarchy: shared or missing identifiers |
 
 ### Create
 
 ```sh
 oxzed create -o archive.zed report.pdf notes.txt -l me
 oxzed create -o archive.zed data.bin --key-size 256
+oxzed create -o archive.zed data.bin --kdf pbkdf2-sha512
 
 # All six integrity seals, by copying the watermark property set from one of
 # your own archives; add --seal-stream to also emit the seal stream.
@@ -167,9 +188,14 @@ than four. It is not needed for the client to accept the archive: that was
 tested both ways. oxzed ships no such blob; it is specific to the installation
 that produced it.
 
-The archive gets one password access entry, named after `--login` (default
-`user`). The key size defaults to AES-128, the only size the free official client
+Every file lands at the archive's root under its base name, so two files with
+the same name are refused. The archive gets one password access entry, named
+after `--login` (default `user`). The key size defaults to AES-128, the only size the free official client
 produces; `--key-size 256` is available.
+
+The password derivation defaults to `pkcs12-sha256`, what ZED! FREE 2025.1.14
+writes and what 2026.3.6 still reads. `--kdf pbkdf2-sha512` writes what
+2026.3.6 writes itself; an older client is not expected to read it.
 
 The integrity seal, including the stream whose digest covers the whole
 container, is emitted by default: that is what makes the client accept the
@@ -225,22 +251,31 @@ documented and **established by observation**:
 - `extract::safe_filename` rejects names that would write outside the target
   directory (`../`, separators, `.`, `..`, control characters, Windows absolute
   paths). An archive often arrives by e-mail: its content is untrusted input.
+- Extraction never replaces an existing file unless asked to, and decompression
+  stops at the size the catalog declares, which defuses a zlib bomb.
+- Names and logins read from an archive are printed with their control
+  characters replaced, so they cannot drive the terminal.
 - Distinct errors: wrong password, unrecognised format, unknown version,
-  malformed hierarchy (orphan or cyclic).
+  malformed hierarchy (orphan, cyclic, or with shared identifiers).
 - No network dependency, no telemetry.
 
 ## Tests
 
-70 tests, including:
+89 tests, including:
 
-- **differential** tests against four archives from the official client, byte
-  for byte, including the six `_seals` digests of each;
-- **vectors** taken from `zedie.py` (PKCS#12, CTS, STREAM, chunk IV) and from
-  RFC 4231 (HMAC-SHA-256);
+- **differential** tests against four archives from the 2025 client and two
+  from the 2026 one, byte for byte, including the six `_seals` digests of each
+  and the root digest of a three-segment container;
+- **vectors** taken from `zedie.py` (PKCS#12, CTS, STREAM, chunk IV), from
+  RFC 4231 (HMAC-SHA-256), and for PBKDF2-HMAC-SHA-512 the published ones plus
+  a verifier written by the 2026 client;
 - **edge cases**: empty file, sizes 15/16/17 (CTS↔STREAM switch), 511/512/513
   (chunk boundary), 100 KB compressible and incompressible, AES-256 round trips;
 - **hostile inputs**: archives truncated and corrupted at many offsets, path
-  traversal names, tricky Unicode, cyclic or orphan hierarchies.
+  traversal names, tricky Unicode, cyclic or orphan hierarchies, a directory
+  that is its own child, absurd counts, content larger than declared;
+- **the binary itself** (`tests/cli.rs`): listing a hostile archive, refusing
+  to overwrite, refusing duplicate names.
 
 Fixtures contain encrypted material and are **not versioned**; tests that depend
 on them skip themselves cleanly when they are absent. See

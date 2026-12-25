@@ -83,11 +83,12 @@ order puts `encryption_mode` before `encryption_strength`.
 |---|---|---|---|
 | `00c00400` | `archive_createdwith` | application identifier, see below | spec |
 | `00c40500` | `archive_creationtime` | FILETIME | spec |
-| `00c80200` | | `d687e9dc` | 2025, constant |
-| `00c90200` | | `0x678` (1656) | 2025, constant |
+| `00c80200` | | `d687e9dc` in 2025.1.14, `148a446c` in 2026.3.6 | constant per client version |
+| `00c90200` | | `0x678` (1656) in 2025.1.14, `0xc09` (3081) in 2026.3.6 | constant per client version |
 
 `archive_createdwith` is `{00000014-A810-3CA8-8868-36F59DEFD14D}` on archives
-from ZED! FREE 2025.1.14. The specification quotes
+from ZED! FREE 2025.1.14 and `{00000006-B030-3CA8-8868-36F59DEFD14D}` on those
+from ZED! FREE 2026.3.6. The specification quotes
 `{00000188-1000-3CA8-8868-36F59DEFD14D}` for ZED! Free 1.0.188. The trailing
 part `-8868-36F59DEFD14D` is shared; the first group seems to carry the build
 number.
@@ -112,10 +113,10 @@ A list of `passworduser` (`80610600`) and `rsauser` (`80620600`) entries. See
 
 | type | name | value | origin |
 |---|---|---|---|
-| `80750200` | | 12 | 2025, constant |
+| `80750200` | | 12 beside `pkcs12_hashfunc` 22, 43 beside 43 | 2025 and 2026 |
 | `80760500` | `pbe_salt` | 8 bytes | spec |
 | `80770200` | `pbe_iter` | 100,000 | spec |
-| `80780200` | `pkcs12_hashfunc` | **21** SHA-1, **22** SHA-256 | spec |
+| `80780200` | `pkcs12_hashfunc` | **21** PKCS#12 SHA-1, **22** PKCS#12 SHA-256, **43** [PBKDF2 HMAC-SHA-512](/format/access/#pbkdf2-derivation) | spec, 2026 for 43 |
 | `80790500` | `pba_checksum` | 8 bytes | spec |
 | `807a0500` | `pba_salt` | 8 bytes | spec |
 | `807b0200` | `pba_iter` | 200,000 | spec |
@@ -267,8 +268,9 @@ Then ordinary big-endian TLV:
 | `80120600` | parameters: `80210200` = 1, `80220200` = `0x00100000` (1 MiB), `80230200` = 2 |
 | `80130600` | records: `80100200` = 1, then `80120600` { `80300500` = 32-byte root digest } |
 
-`80220200` reads as a **segment size**: one root digest per 1 MiB of container.
-Every archive observed is smaller than that and carries exactly one.
+`80220200` is a **segment size**: the container is hashed in 1 MiB segments,
+whose hashes feed the single root digest. The stream carries exactly one,
+whatever the container's size.
 
 The root digest covers the whole file, its own payload masked, see
 [the root digest](/format/integrity/#the-root-digest). Note that `80300500` is

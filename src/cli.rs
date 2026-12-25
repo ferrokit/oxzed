@@ -59,6 +59,12 @@ pub enum Command {
         /// Writes nothing: only checks that everything decrypts.
         #[arg(long)]
         dry_run: bool,
+
+        /// Replaces files that already exist in the destination.
+        ///
+        /// Without it, extraction stops at the first file it would overwrite.
+        #[arg(long)]
+        overwrite: bool,
     },
 
     /// Creates an encrypted archive.
@@ -91,6 +97,14 @@ pub enum Command {
         #[arg(long, value_enum, default_value_t = KeySizeArg::Aes128)]
         key_size: KeySizeArg,
 
+        /// Password derivation of the access entry.
+        ///
+        /// `pkcs12-sha256` is what ZED! FREE 2025.1.14 writes, and 2026.3.6
+        /// still reads it. `pbkdf2-sha512` is what 2026.3.6 writes itself; an
+        /// older client is not expected to read it.
+        #[arg(long, value_enum, default_value_t = KdfArg::Pkcs12Sha256)]
+        kdf: KdfArg,
+
         /// Reference archive to copy the auxiliary property set from.
         ///
         /// 2025 archives carry a watermark property set (`CONTENTS` and
@@ -117,6 +131,14 @@ pub enum Command {
         #[command(flatten)]
         password: PasswordSource,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum KdfArg {
+    #[value(name = "pkcs12-sha256")]
+    Pkcs12Sha256,
+    #[value(name = "pbkdf2-sha512")]
+    Pbkdf2Sha512,
 }
 
 #[derive(Clone, Copy, ValueEnum)]

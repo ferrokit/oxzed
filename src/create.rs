@@ -26,7 +26,7 @@ use std::path::Path;
 
 use zeroize::Zeroizing;
 
-use crate::crypto::kdf::{self, Purpose};
+use crate::crypto::kdf;
 use crate::crypto::{self, EncryptionMode, HashFunc};
 use crate::error::{Error, Result};
 use crate::meta::{T_ACCESSLIST, T_ARCHIVE_EXTRAPROPS, T_FILEPROPS, T_PASSWORDUSER};
@@ -54,12 +54,10 @@ impl KeySize {
 
 /// Parameters taken from what ZED! FREE 2025.1 produces.
 ///
-/// SHA-256 and these iteration counts are those observed on
-/// `tests/fixtures/test1.zed`.
+/// These iteration counts are those observed on `tests/fixtures/test1.zed`,
+/// and ZED! FREE 2026.3.6 writes the same ones.
 const PBE_ITER: u32 = 100_000;
 const PBA_ITER: u32 = 200_000;
-const HASHFUNC: HashFunc = HashFunc::Sha256;
-const HASHFUNC_CODE: u32 = 22;
 const MODE: EncryptionMode = EncryptionMode::CbcCts;
 const MODE_CODE: u32 = 104;
 
@@ -113,29 +111,62 @@ pub fn build_password_access(
     archive_key: &[u8],
     created_at: i64,
 ) -> Result<Vec<u8>> {
+    build_password_access_with(HashFunc::Sha256, login, password, archive_key, created_at)
+}
+
+/// Same, under the chosen password derivation.
+///
+/// Two fields follow the derivation, as observed on what each client writes:
+///
+/// | | `80750200` | `80780200` |
+/// |---|---|---|
+/// | ZED! FREE 2025.1.14, PKCS#12 SHA-256 | 12 | 22 |
+/// | ZED! FREE 2026.3.6, PBKDF2 HMAC-SHA-512 | 43 | 43 |
+///
+/// PKCS#12 SHA-1 is a derivation the format can express and oxzed can read,
+/// but no client was seen writing it, so it is refused here.
+pub fn build_password_access_with(
+    derivation: HashFunc,
+    login: &str,
+    password: &str,
+    archive_key: &[u8],
+    created_at: i64,
+) -> Result<Vec<u8>> {
+    let (field_75, hashfunc_code): (u32, u32) = match derivation {
+        HashFunc::Sha256 => (12, 22),
+        HashFunc::Pbkdf2Sha512 => (43, 43),
+        HashFunc::Sha1 => {
+            return Err(Error::UnsupportedValue {
+                field: "pkcs12_hashfunc",
+                value: 21,
+            });
+        }
+    };
+
     let mut pbe_salt = [0u8; 8];
     fill(&mut pbe_salt)?;
     let mut pba_salt = [0u8; 8];
     fill(&mut pba_salt)?;
 
-    let pba_checksum = kdf::derive(HASHFUNC, password, Purpose::Mac, 8, &pba_salt, PBA_ITER);
-    let user_iv = kdf::derive(HASHFUNC, password, Purpose::Iv, 16, &pbe_salt, PBE_ITER);
-    let user_key = kdf::derive(HASHFUNC, password, Purpose::Key, 32, &pbe_salt, PBE_ITER);
-    let user_iv: [u8; 16] = user_iv
-        .as_slice()
-        .try_into()
-        .map_err(|_| Error::BadFieldSize {
-            field: "derived IV",
-            len: user_iv.len(),
-            expected: "16",
-        })?;
+    let derived = kdf::password_keys(
+        derivation,
+        password,
+        archive_key.len(),
+        8,
+        &pbe_salt,
+        PBE_ITER,
+        &pba_salt,
+        PBA_ITER,
+    );
+    let pba_checksum = derived.verifier;
+    let user_iv = derived.iv;
+    let user_key = derived.key;
 
     // The archive key is the only element padded with PKCS#7.
-    let mut padded = archive_key.to_vec();
+    let mut padded = Zeroizing::new(archive_key.to_vec());
     let pad = 16 - (padded.len() % 16);
     padded.extend(std::iter::repeat_n(pad as u8, pad));
-    let files_key_ciphertext =
-        crypto::block::cbc_encrypt(&user_key[..archive_key.len()], &user_iv, &padded)?;
+    let files_key_ciphertext = crypto::block::cbc_encrypt(&user_key, &user_iv, &padded)?;
 
     let mut access = Vec::new();
     access.extend(tlv(Tag::new([0x80, 0x71, 0x04, 0x00]), &utf16(login)));
@@ -158,7 +189,7 @@ pub fn build_password_access(
     ));
     access.extend(tlv(
         Tag::new([0x80, 0x75, 0x02, 0x00]),
-        &12u32.to_be_bytes(),
+        &field_75.to_be_bytes(),
     ));
     access.extend(tlv(Tag::new([0x80, 0x76, 0x05, 0x00]), &pbe_salt));
     access.extend(tlv(
@@ -167,7 +198,7 @@ pub fn build_password_access(
     ));
     access.extend(tlv(
         Tag::new([0x80, 0x78, 0x02, 0x00]),
-        &HASHFUNC_CODE.to_be_bytes(),
+        &hashfunc_code.to_be_bytes(),
     ));
     access.extend(tlv(Tag::new([0x80, 0x79, 0x05, 0x00]), &pba_checksum));
     access.extend(tlv(Tag::new([0x80, 0x7a, 0x05, 0x00]), &pba_salt));
@@ -265,11 +296,17 @@ pub const SEAL_STREAM: &str = "~zedCFSTG_PGI_SEAL_STREAM";
 /// What to put in an archive beyond the minimum oxzed can build alone.
 ///
 /// The fields exist so that the official client's reaction can be bisected
-/// **one variable at a time**: which of the auxiliary property set and the seal
-/// stream it actually requires is unknown, and only the client can say.
+/// **one variable at a time**. That bisection is done: the client requires the
+/// seal stream and does not require the auxiliary property set.
 pub struct Options {
     pub login: String,
     pub key_size: KeySize,
+    /// Password derivation of the access entry.
+    ///
+    /// [`HashFunc::Sha256`] by default, what ZED! FREE 2025.1.14 writes and
+    /// what 2026.3.6 still reads. [`HashFunc::Pbkdf2Sha512`] is what 2026.3.6
+    /// writes itself; an older client is not expected to read it.
+    pub derivation: HashFunc,
     /// Auxiliary property set and seal root, copied from a reference archive.
     pub template: Option<Template>,
     /// Emit the seal stream, sealed over the finished container.
@@ -284,6 +321,7 @@ impl Default for Options {
         Options {
             login: "user".into(),
             key_size: KeySize::Aes128,
+            derivation: HashFunc::Sha256,
             template: None,
             seal_stream: true,
         }
@@ -325,12 +363,18 @@ pub fn create_with(
 
 /// Creates an archive with every option, including the material copied from a
 /// reference archive.
-pub fn create_full(
-    path: &Path,
-    password: &str,
-    inputs: &[Input],
-    opts: &Options,
-) -> Result<()> {
+///
+/// Every input lands at the archive's root, so two inputs with the same name
+/// are refused: the archive would hold two entries no file system can restore
+/// side by side, and extracting it would silently keep only one.
+pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options) -> Result<()> {
+    let mut names = std::collections::HashSet::with_capacity(inputs.len());
+    for input in inputs {
+        if !names.insert(input.name.as_str()) {
+            return Err(Error::DuplicateName(input.name.clone()));
+        }
+    }
+
     let login = opts.login.as_str();
     let key_size = opts.key_size;
     let strength = key_size.bytes();
@@ -341,7 +385,8 @@ pub fn create_full(
     fill(&mut files_iv)?;
 
     let now = now_unix();
-    let accesslist = build_password_access(login, password, &archive_key, now)?;
+    let accesslist =
+        build_password_access_with(opts.derivation, login, password, &archive_key, now)?;
 
     // --- global properties ------------------------------------------------
     // Fields undocumented by the 2017 spec, present in every 2025 archive.
@@ -402,7 +447,7 @@ pub fn create_full(
     let mut seal_id = [0u8; 16];
     fill(&mut seal_id)?;
 
-    let mut padded_seal = seal_key.to_vec();
+    let mut padded_seal = Zeroizing::new(seal_key.to_vec());
     let p = 16 - (padded_seal.len() % 16);
     padded_seal.extend(std::iter::repeat_n(p as u8, p));
     let wrapped = crypto::block::cbc_encrypt(&archive_key, &seal_iv, &padded_seal)?;

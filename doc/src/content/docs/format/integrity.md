@@ -86,9 +86,40 @@ written**: the stream goes out with a zero placeholder, then
 changes nothing the digest sees (those bytes sit inside the masked region), so
 the scheme is self-consistent rather than circular.
 
-`80220200` = 0x00100000 = 1 MiB, with one root digest per fixture and every
-fixture smaller than that, reads as **one digest per 1 MiB segment**. No archive
-large enough to carry two has been produced, so that reading is untested.
+### Containers larger than 1 MiB
+
+`80220200` = 0x00100000 = 1 MiB is a **segment size**. The container is cut into
+1 MiB segments, the last one shorter, each hashed on its own, and the hashes are
+concatenated into the HMAC's message:
+
+```text
+root = HMAC-SHA-256(seal key, SHA-256(segment 0) || SHA-256(segment 1) || ... || date)
+```
+
+There is still a single stored digest: the stream does not grow. Under 1 MiB
+there is one segment and this is the formula above. A container of exactly
+1 MiB or 2 MiB has one or two segments, with no empty one appended.
+
+:::note[How it was found]
+With ZED! FREE 2026.3.6 as an oracle, on archives written by oxzed
+(`examples/segment_probe.rs`). An archive just under 1 MiB sealed with the
+single hash is accepted; just over, the client reports an alteration. From
+there, on a two-segment archive:
+
+| hypothesis | client |
+|---|---|
+| several `80300500` digests in the record, or several records | refused, "Data encoding error (code 2)" |
+| HMAC over SHA-256 of the concatenated segment hashes | alteration |
+| HMAC over per-segment HMACs, with or without the date | alteration |
+| first segment only, or last segment only | alteration |
+| **HMAC over the concatenated segment hashes, then the date** | **accepted silently** |
+
+Confirmed on three segments, at exactly 1 MiB and 2 MiB, and in AES-256.
+
+That was what the client accepts. What it **writes** came next: a 3 MB archive
+created in the client itself, through its interface, carries exactly the digest
+this formula gives. `tests/client_2026.rs` checks it.
+:::
 
 ## What the check covers
 

@@ -1,5 +1,7 @@
 //! Archive metadata model and parsing of the `_ctlfile` / `_catalog` TLV.
 
+use std::collections::HashSet;
+
 use crate::crypto::{self, EncryptionMode, HashFunc};
 use crate::error::{Error, Result};
 use crate::tlv::{as_u32, as_u64_le, as_utf16, filetime_to_unix, Tag, Tlv};
@@ -200,24 +202,45 @@ impl Metadata {
     /// The errors returned separate two malformed archives that are not handled
     /// the same way: a missing parent (orphan entry) and a cycle in the
     /// hierarchy.
+    ///
+    /// Identifiers are checked first. Two entries sharing one, or a directory
+    /// carrying the root's (empty or all zeros), would make "the children of
+    /// this directory" ambiguous: such a directory can be its own child, which
+    /// no ordering detects and which sends a recursive walk into a loop.
     pub fn hierarchy_order(&self) -> Result<Vec<&Entry>> {
         let is_root = |id: &[u8]| id.is_empty() || id.iter().all(|&b| b == 0);
+
+        let mut seen: HashSet<&[u8]> = HashSet::with_capacity(self.entries.len());
+        for e in &self.entries {
+            if e.is_dir && is_root(&e.file_id) {
+                return Err(Error::InvalidEntryId(format!(
+                    "a directory carries the root identifier ({:?})",
+                    hex::encode(&e.file_id)
+                )));
+            }
+            if !seen.insert(e.file_id.as_slice()) {
+                return Err(Error::InvalidEntryId(format!(
+                    "{:?} is used by several entries",
+                    hex::encode(&e.file_id)
+                )));
+            }
+        }
 
         let mut remaining: Vec<&Entry> = self.entries.iter().collect();
         // Directories first on each pass: a file cannot be anybody's parent,
         // so placing it early never helps.
         remaining.sort_by_key(|e| !e.is_dir);
 
-        let mut known: Vec<&[u8]> = Vec::new();
+        let mut known: HashSet<&[u8]> = HashSet::new();
         let mut order: Vec<&Entry> = Vec::with_capacity(remaining.len());
 
         while !remaining.is_empty() {
             let before = remaining.len();
             remaining.retain(|e| {
-                let ready = is_root(&e.parent_id) || known.iter().any(|id| *id == e.parent_id);
+                let ready = is_root(&e.parent_id) || known.contains(e.parent_id.as_slice());
                 if ready {
                     if e.is_dir {
-                        known.push(&e.file_id);
+                        known.insert(&e.file_id);
                     }
                     order.push(e);
                 }
@@ -226,11 +249,18 @@ impl Metadata {
 
             if remaining.len() == before {
                 // No more progress: either a parent is missing, or the
-                // remaining entries reference each other in a loop.
-                let ids: Vec<&[u8]> = self.entries.iter().map(|e| e.file_id.as_slice()).collect();
+                // remaining entries reference each other in a loop. Only a
+                // directory can be a parent: an entry pointing at a file is an
+                // orphan, not a cycle.
+                let dirs: HashSet<&[u8]> = self
+                    .entries
+                    .iter()
+                    .filter(|e| e.is_dir)
+                    .map(|e| e.file_id.as_slice())
+                    .collect();
                 let orphan = remaining
                     .iter()
-                    .find(|e| !ids.iter().any(|id| *id == e.parent_id));
+                    .find(|e| !dirs.contains(e.parent_id.as_slice()));
                 return Err(match orphan {
                     Some(e) => Error::OrphanEntry(hex::encode(&e.parent_id)),
                     None => Error::HierarchyCycle,

@@ -88,7 +88,9 @@ fn parse_property_set(data: &[u8], base: usize, out: &mut Properties) -> Result<
 
     // Collect the (identifier, offset) pairs once: the dictionary may come
     // after the properties it names.
-    let mut entries = Vec::with_capacity(num_props);
+    // The count comes from the file: it sizes nothing before the reads below
+    // have confirmed the entries are really there.
+    let mut entries = Vec::new();
     for i in 0..num_props {
         let pid = u32_le(data, base + 8 + i * 8)?;
         let poff = u32_le(data, base + 8 + i * 8 + 4)? as usize;
@@ -144,7 +146,8 @@ fn parse_dictionary(data: &[u8], at: usize, codepage: u16) -> Result<HashMap<u32
     // The dictionary has no type field: it starts with its entry count.
     let count = u32_le(data, at)? as usize;
     let mut pos = at + 4;
-    let mut map = HashMap::with_capacity(count);
+    // Same caution as for the property count: no allocation sized by the file.
+    let mut map = HashMap::new();
 
     for _ in 0..count {
         let pid = u32_le(data, pos)?;
@@ -190,9 +193,7 @@ pub fn build(ctlfile: &[u8], catalog: &[u8]) -> Result<Vec<u8>> {
 
 /// Variant that also emits the `_seals` property of 2025 archives.
 ///
-/// Its content is only partly understood (32-byte digests, some of them
-/// SHA-256), so the caller supplies it as is, enough to diagnose what the
-/// official client requires.
+/// The caller supplies its content already built, see [`crate::seals::build`].
 pub fn build_with_seals(ctlfile: &[u8], catalog: &[u8], seals: Option<&[u8]>) -> Result<Vec<u8>> {
     const PID_CTLFILE: u32 = 4;
     const PID_CATALOG: u32 = 5;

@@ -64,8 +64,8 @@ fn load(path: &Path) -> Case {
     let label = path.file_name().unwrap().to_string_lossy().to_string();
 
     let mut container = oxzed::cfb::Container::open(path).expect("container");
-    let props = oxzed::oleps::parse(&container.metadata_stream().expect("metadata stream"))
-        .expect("OLEPS");
+    let props =
+        oxzed::oleps::parse(&container.metadata_stream().expect("metadata stream")).expect("OLEPS");
 
     let ctlfile_blob = props.get("_ctlfile").expect("_ctlfile").to_vec();
     let catalog = props.get("_catalog").expect("_catalog").to_vec();
@@ -107,12 +107,7 @@ fn pairs_reproduce_the_official_client() {
         };
 
         let objects: [(&str, &[u8], Tag, Tag); 3] = [
-            (
-                "_ctlfile",
-                &c.ctlfile_blob,
-                T_CTLFILE_SHA,
-                T_CTLFILE_MAC,
-            ),
+            ("_ctlfile", &c.ctlfile_blob, T_CTLFILE_SHA, T_CTLFILE_MAC),
             ("_catalog", &c.catalog, T_CATALOG_SHA, T_CATALOG_MAC),
             (
                 "prop0005",
@@ -246,8 +241,7 @@ fn created_archive_seals_itself_consistently() {
     .expect("create");
 
     let mut container = oxzed::cfb::Container::open(&path).expect("container");
-    let props =
-        oxzed::oleps::parse(&container.metadata_stream().expect("stream")).expect("OLEPS");
+    let props = oxzed::oleps::parse(&container.metadata_stream().expect("stream")).expect("OLEPS");
     let ctlfile_blob = props.get("_ctlfile").expect("_ctlfile").to_vec();
     let catalog = props.get("_catalog").expect("_catalog").to_vec();
     let seals_raw = props.get("_seals").expect("_seals").to_vec();
@@ -257,8 +251,8 @@ fn created_archive_seals_itself_consistently() {
     let archive_key = oxzed::extract::unlock(&meta, None, "pw").expect("unlock");
     let seal_key = seals::seal_key(&plain, &archive_key).expect("secondary key");
 
-    let verdicts = seals::verify(&seals_raw, &seal_key, &ctlfile_blob, &catalog, None)
-        .expect("verification");
+    let verdicts =
+        seals::verify(&seals_raw, &seal_key, &ctlfile_blob, &catalog, None).expect("verification");
 
     assert_eq!(verdicts[0].1, Verdict::Valid, "_ctlfile we sealed");
     assert_eq!(verdicts[1].1, Verdict::Valid, "_catalog we sealed");
@@ -310,8 +304,7 @@ fn template_archive_seals_all_three_objects() {
     // Read it back exactly as the client would: nothing is taken on trust from
     // what we just wrote in memory.
     let mut container = oxzed::cfb::Container::open(&path).expect("container");
-    let props =
-        oxzed::oleps::parse(&container.metadata_stream().expect("stream")).expect("OLEPS");
+    let props = oxzed::oleps::parse(&container.metadata_stream().expect("stream")).expect("OLEPS");
     let ctlfile_blob = props.get("_ctlfile").expect("_ctlfile").to_vec();
     let catalog = props.get("_catalog").expect("_catalog").to_vec();
     let seals_raw = props.get("_seals").expect("_seals").to_vec();
@@ -481,5 +474,108 @@ fn created_archive_root_digest_verifies() {
         "a zero digest would mean the placeholder was never replaced"
     );
 
+    std::fs::remove_file(&path).ok();
+}
+
+/// The root digest's message: one SHA-256 per 1 MiB segment, then the date.
+///
+/// Written out independently of `seals::root_digest`, from the formula the
+/// official client accepts, on a buffer that needs no archive at all.
+#[test]
+fn root_digest_hashes_one_mebibyte_segments() {
+    use oxzed::crypto::mac::hmac_sha256;
+    use sha2::{Digest, Sha256};
+
+    let key = [0x42u8; 16];
+    let payload_at = 4096;
+
+    for len in [
+        20_000,
+        seals::SEGMENT_SIZE,
+        seals::SEGMENT_SIZE + 1,
+        2 * seals::SEGMENT_SIZE,
+        2 * seals::SEGMENT_SIZE + 4096,
+    ] {
+        let container: Vec<u8> = (0..len).map(|i| (i * 31 % 251) as u8).collect();
+        let date: [u8; 8] = container[payload_at + 28..payload_at + 36]
+            .try_into()
+            .expect("8 bytes");
+
+        let mut masked = container.clone();
+        masked[payload_at..payload_at + seals::PAYLOAD_LEN].fill(seals::MASK);
+
+        let mut message = Vec::new();
+        for segment in masked.chunks(seals::SEGMENT_SIZE) {
+            message.extend_from_slice(&Sha256::digest(segment));
+        }
+        assert_eq!(
+            message.len() / 32,
+            len.div_ceil(seals::SEGMENT_SIZE),
+            "an exact multiple of the segment size adds no empty segment"
+        );
+        message.extend_from_slice(&date);
+
+        assert_eq!(
+            seals::root_digest(&container, payload_at, &key).expect("root digest"),
+            hmac_sha256(&key, &message),
+            "{len}-byte container"
+        );
+
+        let mut whole = Sha256::digest(&masked).to_vec();
+        whole.extend_from_slice(&date);
+        let single = hmac_sha256(&key, &whole);
+        let got = seals::root_digest(&container, payload_at, &key).expect("root digest");
+        if len <= seals::SEGMENT_SIZE {
+            assert_eq!(got, single, "{len}-byte container, one segment");
+        } else {
+            assert_ne!(got, single, "{len}-byte container, several segments");
+        }
+    }
+}
+
+/// An archive larger than 1 MiB seals itself with the segmented digest.
+#[test]
+fn large_created_archive_root_digest_verifies() {
+    let dir = std::env::temp_dir().join("oxzed-root-digest-large");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let path = dir.join("large.zed");
+
+    // Incompressible, so the container really exceeds two segments.
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let data: Vec<u8> = (0..2_300_000)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state as u8
+        })
+        .collect();
+    oxzed::create::create(
+        &path,
+        "me",
+        "pw",
+        &[oxzed::create::Input {
+            name: "large.bin".into(),
+            data,
+        }],
+    )
+    .expect("create");
+
+    let container = std::fs::read(&path).expect("container");
+    assert!(container.len() > 2 * seals::SEGMENT_SIZE, "three segments");
+    let at = seals::find_payload(&container).expect("our own payload");
+
+    let mut c = oxzed::cfb::Container::open(&path).expect("container");
+    let props = oxzed::oleps::parse(&c.metadata_stream().expect("stream")).expect("OLEPS");
+    let plain = oxzed::meta::deobfuscate_ctlfile(props.get("_ctlfile").expect("_ctlfile"))
+        .expect("deobfuscation");
+    let meta = oxzed::read_metadata(&path).expect("metadata");
+    let key = oxzed::extract::unlock(&meta, None, "pw").expect("unlock");
+    let seal_key = seals::seal_key(&plain, &key).expect("secondary key");
+
+    assert_eq!(
+        hex::encode(seals::root_digest(&container, at, &seal_key).expect("root digest")),
+        hex::encode(&container[at + 116..at + 148]),
+    );
     std::fs::remove_file(&path).ok();
 }

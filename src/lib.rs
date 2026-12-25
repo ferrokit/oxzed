@@ -1,4 +1,4 @@
-//! Reading encrypted `.zed` archives (Prim'X ZED!).
+//! Reading and writing encrypted `.zed` archives (Prim'X ZED!).
 
 #![forbid(unsafe_code)]
 

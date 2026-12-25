@@ -101,7 +101,9 @@ numerous, and several are **required**:
 | `_seals` property | [reproducible](/format/integrity/): each object sealed by a SHA-256 and an HMAC-SHA-256 |
 | seal stream | [fully reproduced](/format/integrity/#the-root-digest), root digest included |
 | auxiliary property set (`CONTENTS`, `prop0005`) | constant per installation, copied from a reference archive |
-| `80100200`, `80290200`, `80750200`, `807c0200`, `00c80200`, `00c90200`, `00f20200` | constants, emitted identically |
+| `80100200`, `80290200`, `807c0200`, `00f20200` | constants, emitted identically |
+| `80750200` | follows the password derivation: 12 for PKCS#12 SHA-256, 43 for PBKDF2 |
+| `00c80200`, `00c90200` | constant per client version; oxzed emits the 2025.1.14 values, which 2026.3.6 accepts |
 | `00220300`, `80250300` | random per archive |
 | `00400500`, `00410500` per entry | depend on the archive, unknown derivation, [search space documented](/format/integrity/#what-remains-unidentified) |
 
