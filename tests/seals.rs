@@ -579,3 +579,72 @@ fn large_created_archive_root_digest_verifies() {
     );
     std::fs::remove_file(&path).ok();
 }
+
+fn unhex(s: &str) -> Vec<u8> {
+    hex::decode(s).expect("hex")
+}
+
+/// Both seals of one file, as ZED! FREE 2026.3.6 wrote them: the key, the
+/// file identifier and the 25-byte stream come from an archive of that client
+/// holding the 17 bytes `hello from oxzed\n`. No fixture needed.
+#[test]
+fn file_seal_reproduces_the_client() {
+    let key = unhex("2ca0e19aa970c0f5ec28e466cdc38ab6");
+    let file_id = unhex("21c9f906d09c3644ea9ac77ce4057800");
+    let stream = unhex("9984f9bf9ae07d9de1eed1ee8a6d71c0e569100afb1abb28a9");
+
+    assert_eq!(
+        hex::encode(seals::file_seal(&key, &file_id, &stream)),
+        "1bd812a28cbb43f8646d7f15677423467935fc8dd0a5d9df36b792d04d8d5a9e"
+    );
+    assert_eq!(
+        hex::encode(seals::file_seal(&key, &file_id, b"hello from oxzed\n")),
+        "5322bafd19fd480ceb5bada86c2349538f92d47b43f0b1061a88728983ecdbae"
+    );
+}
+
+/// What the seal is made to catch: a block changed, two blocks swapped, a
+/// file's data served under another file's identifier, another key.
+#[test]
+fn file_seal_binds_blocks_order_file_and_key() {
+    let key = [7u8; 16];
+    let id = [1u8; 16];
+    let block = seals::FILE_SEAL_BLOCK;
+    let data: Vec<u8> = (0..3 * block + 10).map(|i| (i % 251) as u8).collect();
+    let reference = seals::file_seal(&key, &id, &data);
+
+    let mut flipped = data.clone();
+    flipped[2 * block + 3] ^= 1;
+    assert_ne!(seals::file_seal(&key, &id, &flipped), reference);
+
+    // Same blocks, first two exchanged: the XOR alone would not see it, the
+    // index hashed with each block does.
+    let mut swapped = data.clone();
+    let (a, b) = swapped.split_at_mut(block);
+    a.swap_with_slice(&mut b[..block]);
+    assert_ne!(seals::file_seal(&key, &id, &swapped), reference);
+
+    assert_ne!(seals::file_seal(&key, &[2u8; 16], &data), reference);
+    assert_ne!(seals::file_seal(&[8u8; 16], &id, &data), reference);
+
+    // Truncating at a block boundary drops a digest from the XOR.
+    assert_ne!(seals::file_seal(&key, &id, &data[..3 * block]), reference);
+    // Empty data still has a seal, and it depends on the file.
+    assert_ne!(
+        seals::file_seal(&key, &id, b""),
+        seals::file_seal(&key, &[2u8; 16], b"")
+    );
+
+    assert_eq!(
+        seals::check_file_seal(&key, &id, Some(&reference), &data),
+        seals::Verdict::Valid
+    );
+    assert_eq!(
+        seals::check_file_seal(&key, &id, Some(&reference), &flipped),
+        seals::Verdict::Altered
+    );
+    assert_eq!(
+        seals::check_file_seal(&key, &id, None, &data),
+        seals::Verdict::Absent
+    );
+}

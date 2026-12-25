@@ -2,20 +2,20 @@
 //! implements. On an archive written by the client, this is the comparison
 //! that tells whether the formula is the client's own.
 //!
-//! usage: seal_check <archive.zed> <password>
+//! usage: seal_check <archive.zed> <password> [login]
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<String> = std::env::args().collect();
     let path = std::path::Path::new(
         a.get(1)
-            .ok_or("usage: seal_check <archive.zed> <password>")?,
+            .ok_or("usage: seal_check <archive.zed> <password> [login]")?,
     );
     let password = a
         .get(2)
-        .ok_or("usage: seal_check <archive.zed> <password>")?;
+        .ok_or("usage: seal_check <archive.zed> <password> [login]")?;
 
     let meta = oxzed::read_metadata(path)?;
-    let key = oxzed::extract::unlock(&meta, None, password)?;
+    let key = oxzed::extract::unlock(&meta, a.get(3).map(String::as_str), password)?;
     let mut c = oxzed::cfb::Container::open(path)?;
     let props = oxzed::oleps::parse(&c.metadata_stream()?)?;
     let plain = oxzed::meta::deobfuscate_ctlfile(props.get("_ctlfile")?)?;

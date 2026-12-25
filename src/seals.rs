@@ -84,6 +84,81 @@ pub fn pair(seal_key: &[u8], object: &[u8]) -> ([u8; 32], [u8; 32]) {
     (sha, mac)
 }
 
+/// Catalog entry field: seal of the file's **content**, before compression.
+pub const T_CONTENT_SEAL: Tag = Tag::new([0x00, 0x40, 0x05, 0x00]);
+/// Catalog entry field: seal of the file's **stream as stored**, i.e. the
+/// compressed then encrypted bytes. This is the one the client checks before
+/// it extracts a file.
+pub const T_STREAM_SEAL: Tag = Tag::new([0x00, 0x41, 0x05, 0x00]);
+
+/// Size of the blocks a file seal hashes one by one. It equals the encryption
+/// chunk size, though the content seal cuts the *plaintext* the same way.
+pub const FILE_SEAL_BLOCK: usize = 512;
+
+/// The seal of one file, over `data`: its content or its stored stream.
+///
+/// ```text
+/// h(i)  = SHA-256(i as u64 little-endian || file_id || block i of 512 bytes)
+/// seal  = HMAC-SHA-256(seal key, file_id || h(0) xor h(1) xor ...)
+/// ```
+///
+/// The block digests are combined by XOR, which is what lets the client
+/// update a seal when it rewrites one block of a large file; the index and
+/// the file identifier in each digest keep blocks from being swapped, within
+/// a file or across files. Empty data has no block, so the XOR is 32 zero
+/// bytes.
+///
+/// `tests/client_2026.rs` checks both seals of every file of archives that
+/// ZED! FREE 2026.3.6 wrote.
+pub fn file_seal(seal_key: &[u8], file_id: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut combined = [0u8; 32];
+    for (index, block) in data.chunks(FILE_SEAL_BLOCK).enumerate() {
+        let mut h = Sha256::new();
+        h.update((index as u64).to_le_bytes());
+        h.update(file_id);
+        h.update(block);
+        for (c, b) in combined.iter_mut().zip(h.finalize()) {
+            *c ^= b;
+        }
+    }
+    let mut message = Vec::with_capacity(file_id.len() + 32);
+    message.extend_from_slice(file_id);
+    message.extend_from_slice(&combined);
+    hmac_sha256(seal_key, &message)
+}
+
+/// Checks one of an entry's seals against the data it should cover.
+///
+/// [`Verdict::Absent`] when the entry carries none, as in archives older than
+/// the seals.
+pub fn check_file_seal(
+    seal_key: &[u8],
+    file_id: &[u8],
+    stored: Option<&[u8]>,
+    data: &[u8],
+) -> Verdict {
+    match stored {
+        None => Verdict::Absent,
+        Some(s) if s == file_seal(seal_key, file_id, data) => Verdict::Valid,
+        Some(_) => Verdict::Altered,
+    }
+}
+
+/// The seal key of the archive at `path`, or `None` when the archive has no
+/// `801c0600` block and therefore no seals to check.
+pub fn archive_seal_key(
+    path: &std::path::Path,
+    archive_key: &[u8],
+) -> Result<Option<Zeroizing<Vec<u8>>>> {
+    let mut container = crate::cfb::Container::open(path)?;
+    let props = crate::oleps::parse(&container.metadata_stream()?)?;
+    let plain = crate::meta::deobfuscate_ctlfile(props.get("_ctlfile")?)?;
+    if Tlv::parse(&plain)?.get(T_BLOCK_1C).is_none() {
+        return Ok(None);
+    }
+    seal_key(&plain, archive_key).map(Some)
+}
+
 /// Builds the `_seals` property for the objects an archive carries.
 ///
 /// `ctlfile_blob` is the `_ctlfile` **as stored**, obfuscation envelope

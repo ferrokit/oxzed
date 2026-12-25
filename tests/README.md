@@ -65,6 +65,9 @@ Two more, produced by ZED! FREE 2026.3.6 (Rocky Linux 9 package), login
 |---|---|---|
 | `zed2026-small.zed` | `hello.txt` (17 B) | the PBKDF2 HMAC-SHA-512 derivation that version writes |
 | `zed2026-big.zed` | `hello.txt`, `big.bin` (3,000,000 random bytes) | a container of three 1 MiB segments: the root digest above 1 MiB |
+| `zed2026-tree.zed` | `hello.txt` and a folder of 31 files and 5 directories | the per-file seals on sizes around the 512-byte block (511, 512, 513, 1023 to 1025, 4095 to 4097), an empty file, 1 MiB, Unicode names, nested and empty directories |
+| `zed2026-two-passwords.zed` | as `zed2026-big.zed` | a second password access, `alice` / `Alice-Pw-42`, added in the client |
+| `zed2026-cert.zed` | `hello.txt` | a certificate access, `dave`, next to the password one |
 
 Plaintext references: `zed2026-plain/hello.txt` and `zed2026-plain/big.bin`.
 

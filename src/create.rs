@@ -531,19 +531,6 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
         e.extend(tlv(Tag::new([0x80, 0x36, 0x05, 0x00]), &filetime(now)));
         e.extend(tlv(Tag::new([0x00, 0x38, 0x05, 0x00]), &name_ct));
         e.extend(tlv(Tag::new([0x00, 0x39, 0x05, 0x00]), &[0]));
-        // Two undocumented 32-byte values per entry. They differ from one
-        // archive to another for the same file, so they are not a digest of
-        // the content alone; their derivation is unknown. Randomised, like
-        // 00e30300, which behaves the same way.
-        let mut d1 = [0u8; 32];
-        fill(&mut d1)?;
-        let mut d2 = [0u8; 32];
-        fill(&mut d2)?;
-        e.extend(tlv(Tag::new([0x00, 0x40, 0x05, 0x00]), &d1));
-        e.extend(tlv(Tag::new([0x00, 0x41, 0x05, 0x00]), &d2));
-
-        catalog.extend(tlv(T_FILEPROPS, &e));
-
         // zlib, then encryption in 512-byte chunks.
         let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
         enc.write_all(&input.data)?;
@@ -555,6 +542,19 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
             out.extend(MODE.encrypt(&archive_key, &civ, chunk)?);
         }
 
+        // The entry's two seals: one over the content, one over the stream as
+        // stored. The client checks the second before extracting a file, and
+        // refuses with "corrupted encrypted container" when it does not match.
+        e.extend(tlv(
+            crate::seals::T_CONTENT_SEAL,
+            &crate::seals::file_seal(&seal_key, &file_id, &input.data),
+        ));
+        e.extend(tlv(
+            crate::seals::T_STREAM_SEAL,
+            &crate::seals::file_seal(&seal_key, &file_id, &out),
+        ));
+        catalog.extend(tlv(T_FILEPROPS, &e));
+
         let entry = crate::meta::Entry {
             file_id: file_id.to_vec(),
             parent_id: vec![0; 16],
@@ -563,6 +563,8 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
             size: None,
             last_write: None,
             is_dir: false,
+            content_seal: None,
+            stream_seal: None,
         };
         let sname = entry
             .stream_name()

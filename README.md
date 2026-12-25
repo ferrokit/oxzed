@@ -29,7 +29,7 @@ The full notice is in the documentation: [`doc/src/content/docs/legal.md`](doc/s
 | `list` | ✅ metadata, hierarchy, access entries: no secret needed |
 | `list --with-names` | ✅ real names (requires the secret) |
 | `extract` | ✅ **byte for byte identical** to the original plaintext |
-| `create` | ✅ archives the official client opens **without a warning** |
+| `create` | ✅ archives the official client opens **without a warning** and extracts |
 
 Validated against the official client in two versions, **ZED! FREE 2025.1.14**
 and **ZED! FREE 2026.3.6**:
@@ -41,7 +41,11 @@ and **ZED! FREE 2026.3.6**:
 - our **re-encryption reproduces exactly** the streams the client wrote
   (compared at the compressed level, not at the plaintext level);
 - an archive produced by `create` **opens in the official client**, which
-  decrypts its file names;
+  decrypts its file names and **extracts its files**, byte for byte: every
+  file carries the two keyed seals the client checks before extracting, and
+  `extract` checks them the same way;
+- the 2026 client can then **edit** such an archive, add a file, add a user,
+  delete, rename, and oxzed reads the result back under either access;
 - the derivation of the `_seals` integrity digests is **identified and
   reproduced**: each sealed object carries a pair (SHA-256, then
   HMAC-SHA-256 of that SHA-256 under the secondary key of the `801c0600`
@@ -261,11 +265,12 @@ documented and **established by observation**:
 
 ## Tests
 
-89 tests, including:
+95 tests, including:
 
 - **differential** tests against four archives from the 2025 client and two
-  from the 2026 one, byte for byte, including the six `_seals` digests of each
-  and the root digest of a three-segment container;
+  from the 2026 one, byte for byte, including the six `_seals` digests of each,
+  the root digest of a three-segment container, and both per-file seals of
+  every file the 2026 client wrote;
 - **vectors** taken from `zedie.py` (PKCS#12, CTS, STREAM, chunk IV), from
   RFC 4231 (HMAC-SHA-256), and for PBKDF2-HMAC-SHA-512 the published ones plus
   a verifier written by the 2026 client;
@@ -275,7 +280,8 @@ documented and **established by observation**:
   traversal names, tricky Unicode, cyclic or orphan hierarchies, a directory
   that is its own child, absurd counts, content larger than declared;
 - **the binary itself** (`tests/cli.rs`): listing a hostile archive, refusing
-  to overwrite, refusing duplicate names.
+  to overwrite, refusing duplicate names, refusing a file whose stream was
+  modified after creation.
 
 Fixtures contain encrypted material and are **not versioned**; tests that depend
 on them skip themselves cleanly when they are absent. See

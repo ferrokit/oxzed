@@ -321,6 +321,8 @@ fn meta_with(entries: Vec<(Vec<u8>, Vec<u8>, bool)>) -> oxzed::meta::Metadata {
                 size: None,
                 last_write: None,
                 is_dir,
+                content_seal: None,
+                stream_seal: None,
             })
             .collect(),
         property_names: Vec::new(),

@@ -105,7 +105,7 @@ numerous, and several are **required**:
 | `80750200` | follows the password derivation: 12 for PKCS#12 SHA-256, 43 for PBKDF2 |
 | `00c80200`, `00c90200` | constant per client version; oxzed emits the 2025.1.14 values, which 2026.3.6 accepts |
 | `00220300`, `80250300` | random per archive |
-| `00400500`, `00410500` per entry | depend on the archive, unknown derivation, [search space documented](/format/integrity/#what-remains-unidentified) |
+| `00400500`, `00410500` per entry | [reproduced](/format/integrity/#a-pair-of-seals-per-file): keyed seals of the file's content and of its stored stream; the client checks the second before extracting |
 
 **Established by** comparing two archives produced independently by the client:
 whatever does not vary between them is a constant. An archive with three files

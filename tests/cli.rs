@@ -191,3 +191,107 @@ fn create_refuses_two_files_with_the_same_name() {
     );
     assert!(!archive.exists(), "a refused creation left a file behind");
 }
+
+/// Position of `needle` in `hay`, which must hold it exactly once.
+fn locate(hay: &[u8], needle: &[u8]) -> usize {
+    let hits: Vec<usize> = hay
+        .windows(needle.len())
+        .enumerate()
+        .filter(|(_, w)| *w == needle)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(hits.len(), 1, "expected one occurrence");
+    hits[0]
+}
+
+/// An archive made by the binary, with one file, and that file's entry.
+fn sealed_archive(d: &Path) -> (PathBuf, Vec<u8>, Vec<u8>) {
+    let input = d.join("note.txt");
+    // Incompressible enough to span several 512-byte blocks once stored.
+    let content: Vec<u8> = (0..4000u32)
+        .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+        .collect();
+    std::fs::write(&input, &content).expect("input");
+    let archive = d.join("sealed.zed");
+    let out = oxzed(&[
+        "create",
+        "-o",
+        archive.to_str().unwrap(),
+        "-l",
+        "tester",
+        "--password-stdin",
+        input.to_str().unwrap(),
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let raw = std::fs::read(&archive).expect("archive");
+    (archive, raw, content)
+}
+
+#[test]
+fn extract_refuses_a_stream_modified_after_creation() {
+    let d = dir("tampered-stream");
+    let (archive, mut raw, _) = sealed_archive(&d);
+
+    let meta = oxzed::read_metadata(&archive).expect("metadata");
+    let mut container = oxzed::cfb::Container::open(&archive).expect("container");
+    let stored = oxzed::extract::file_stream(&mut container, &meta.entries[0]).expect("stream");
+    drop(container);
+
+    // One bit of the ciphertext, in its second block.
+    let at = locate(&raw, &stored[600..640]);
+    raw[at] ^= 0x01;
+    std::fs::write(&archive, &raw).expect("rewrite");
+
+    let dest = d.join("out");
+    let out = oxzed(&[
+        "extract",
+        archive.to_str().unwrap(),
+        "-o",
+        dest.to_str().unwrap(),
+        "--password-stdin",
+    ]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("does not match its seal"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert!(!dest.join("note.txt").exists(), "nothing must be written");
+}
+
+#[test]
+fn no_verify_extracts_despite_a_wrong_seal() {
+    let d = dir("tampered-seal");
+    let (archive, mut raw, content) = sealed_archive(&d);
+
+    let meta = oxzed::read_metadata(&archive).expect("metadata");
+    let seal = meta.entries[0].stream_seal.clone().expect("stream seal");
+    let at = locate(&raw, &seal);
+    raw[at] ^= 0x01;
+    std::fs::write(&archive, &raw).expect("rewrite");
+
+    let refused = oxzed(&[
+        "extract",
+        archive.to_str().unwrap(),
+        "-o",
+        d.join("refused").to_str().unwrap(),
+        "--password-stdin",
+    ]);
+    assert!(!refused.status.success());
+
+    let dest = d.join("out");
+    let out = oxzed(&[
+        "extract",
+        archive.to_str().unwrap(),
+        "-o",
+        dest.to_str().unwrap(),
+        "--password-stdin",
+        "--no-verify",
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(text(&out.stderr).contains("warning"));
+    assert_eq!(
+        std::fs::read(dest.join("note.txt")).expect("output"),
+        content
+    );
+}

@@ -115,6 +115,13 @@ oxzed extract archive.zed -o out/ -l alice   # chooses the access entry
 | `--password-stdin` | reads the password from standard input |
 | `--dry-run` | decrypts and checks everything without writing |
 | `--overwrite` | replaces files that already exist in the destination |
+| `--no-verify` | extracts a file even when its stored stream does not match its seal |
+
+Every file carries a keyed [seal](/format/integrity/#a-pair-of-seals-per-file)
+of its encrypted stream. Extraction checks it first and stops on a mismatch,
+as the official client does: it means the archive was modified after its
+creation by someone without the secret. `--no-verify` turns that into a
+warning, for recovering what can be from a damaged archive.
 
 Extraction recreates the directory hierarchy, refuses entry names that would
 write outside the target directory, and checks every decrypted file against the
@@ -175,4 +182,5 @@ with a damaged archive:
 | `dangerous file name in the archive ...` | an entry name that would escape the target directory |
 | `orphan entry ...` / `cycle in the directory hierarchy` / `invalid entry identifier ...` | a malformed hierarchy |
 | `... already exists; use --overwrite to replace it` | extraction would replace a file |
+| `...: the stored stream does not match its seal ...` | the file's encrypted data was modified after the archive was created |
 | `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` |

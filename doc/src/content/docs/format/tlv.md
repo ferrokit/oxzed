@@ -195,8 +195,8 @@ is not a counter either.
 | `00380500` | `filename_ciphertext` | encrypted real name | spec |
 | `80320100` | `is_dir` | **1 byte**, 1 if directory | spec, size corrected |
 | `00390500` | | 1 byte, 0 | 2025 |
-| `00400500` | | 32 bytes | 2025 |
-| `00410500` | | 32 bytes | 2025 |
+| `00400500` | | [seal](/format/integrity/#a-pair-of-seals-per-file) of the content, 32 bytes | 2025 |
+| `00410500` | | seal of the stream as stored, 32 bytes | 2025 |
 
 4-byte integers are big-endian, but `file_size` is **little-endian**: this is
 not an error in the specification, it is the format.
@@ -204,17 +204,10 @@ not an error in the specification, it is the format.
 Dates are Windows **FILETIME** values: 100-nanosecond intervals since
 1 January 1601, on 8 little-endian bytes.
 
-`00400500` and `00410500` differ for the same file placed in two separate
-archives: they depend on the archive, not only on the content. Their derivation
-is unknown, they resisted the enumeration that settled the other digests,
-extended to each file's objects (encrypted stream, compressed plaintext,
-plaintext, name ciphertext) and to keys diversified by `file_id`. They are not a
-pair in the `_seals` sense either: `00410500 ≠ HMAC(seal key, 00400500)`.
-
-Like `00e30300`, it does not matter in practice: both live inside the
-`_catalog`, which the pair `80140500`/`80150500` covers, so that pair is the
-only check on them. oxzed writes random bytes and the client accepts the
-archive.
+`00400500` and `00410500` are the file's two **seals**, keyed digests of its
+content and of its stored stream: see
+[integrity](/format/integrity/#a-pair-of-seals-per-file). They are absent from
+directory entries.
 
 ### Rebuilding the hierarchy
 

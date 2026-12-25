@@ -117,15 +117,43 @@ able to open them all.
 
 ## RSA certificate access
 
-An `rsauser` entry carries the recipient's X.509 certificate (`certificate`, in
-DER). The user is identified by comparing their certificate with this one, then
-`files_key_ciphertext` is decrypted with **RSA PKCS#1 v1.5** using the matching
-private key.
+An `rsauser` entry (`80620600`) carries the recipient's X.509 certificate
+(`certificate`, `807d0500`, in DER). The user is identified by comparing their
+certificate with this one, then `files_key_ciphertext` (`80740500`) is
+decrypted with the matching private key.
+
+The 2017 specification says **RSA PKCS#1 v1.5**. ZED! FREE 2026.3.6 writes
+**RSA-OAEP with SHA-256**, for the digest and for MGF1: on an archive that
+client gave both a password access and a certificate access, decrypting
+`80740500` that way with the certificate's private key yields exactly the
+archive key the password opens. PKCS#1 v1.5 and OAEP with SHA-1 do not.
+
+```sh
+openssl pkeyutl -decrypt -inkey recipient.key -in files_key_ciphertext.bin \
+    -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256
+```
+
+The entry as that client writes it, for an RSA-2048 certificate:
+
+| tag | content |
+|---|---|
+| `80710400` | login, taken from the certificate's common name |
+| `80720300` | 16 bytes, as in a password entry |
+| `80740500` | the archive key under RSA-OAEP, 256 bytes |
+| `807c0200` | 3 |
+| `00870200` | `0xa0` |
+| `00880500`, `00890500` | 256 bytes each, not identified; the second is one 16-byte value repeated |
+| `807d0500` | the certificate |
+| `00840500` | date the access was added |
+
+The client only accepts an end-entity certificate: one that is its own
+authority is refused ("Certificate is an Authority Certificate"). The free
+edition allows **two accesses** per container, of either kind.
 
 :::note
-This method is described by the 2017 specification. It has not been
-re-validated on a 2025 archive: no observed archive contained a certificate
-access entry.
+oxzed lists certificate accesses and does not open an archive through one: it
+has no RSA implementation. The password accesses of the same archive work as
+usual.
 :::
 
 ## The secondary key

@@ -68,7 +68,7 @@ sleep 2
 launch="exec /usr/bin/zed_free '$ARCHIVE'"
 
 "${ENGINE_CMD[@]}" exec -d "$CONTAINER" bash -c "export DISPLAY=:99 \
-    QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+    QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 LC_ALL=C.UTF-8 \
     DBUS_SESSION_BUS_ADDRESS=\$(cat /tmp/dbus.addr); \
     $launch"
 

@@ -121,6 +121,46 @@ created in the client itself, through its interface, carries exactly the digest
 this formula gives. `tests/client_2026.rs` checks it.
 :::
 
+## A pair of seals per file
+
+Each file entry of the `_catalog` carries two more 32-byte values, under the
+same secondary key:
+
+| field | covers |
+|---|---|
+| `00400500` | the file's **content**, before compression |
+| `00410500` | the file's **stream as stored**: compressed, then encrypted |
+
+Both use one construction, over 512-byte blocks of the data:
+
+```text
+h(i)  = SHA-256(i on 8 bytes, little-endian || file_id || block i)
+seal  = HMAC-SHA-256(secondary key, file_id || h(0) xor h(1) xor ...)
+```
+
+The block digests are combined by **XOR**, which lets a seal be updated when
+one block of a large file is rewritten, without rehashing the rest. The index
+and the `file_id` hashed with every block are what keep that from being a
+weakness: blocks cannot be reordered within a file, nor moved to another one.
+Empty data has no block; the XOR is then 32 zero bytes, and the seal still
+depends on the `file_id`. The last block is hashed at its own length, without
+padding.
+
+**The client checks `00410500` before it extracts a file.** When it does not
+match, opening and listing are unaffected, no alteration warning is shown, and
+extraction fails with:
+
+> Cannot extract file
+> [Warning: corrupted encrypted container. Modification unauthorized by the
+> creator was performed.]
+
+`00400500` is not checked at that point: with a wrong value and correct seals
+everywhere else, the file extracts normally.
+
+`oxzed extract` performs the same check and refuses a file whose stream seal
+is wrong, unless `--no-verify` is given. A wrong content seal is reported as a
+warning.
+
 ## What the check covers
 
 The whole **physical file**. Three in-place changes to an otherwise untouched
@@ -189,19 +229,23 @@ was not the cause: the check covers the file, structure and dead space included.
 
 | element | status |
 |---|---|
-| `00400500`, `00410500` | 32 bytes each, per catalog entry, derivation unknown |
 | `00e30300` | 16 opaque bytes inside `801c0600` |
 
-Neither blocks anything. All three live inside a sealed object: the
-`_catalog` for the first two, the `_ctlfile` for the third, so the pair that
-seals that object is the only check the client performs on them. oxzed fills
-them with random bytes and the client accepts the result.
+It blocks nothing: it lives inside the `_ctlfile`, so the pair that seals that
+object is the only check the client performs on it. oxzed fills it with random
+bytes and the client accepts the result.
 
-The per-entry pair resisted the same enumeration as the rest, extended to each
-file's objects, encrypted stream, compressed plaintext, plaintext, name
-ciphertext, and to keys diversified by `file_id`, the pattern the format uses
-for content IVs. They are also not a pair in the `_seals` sense:
-`00410500 ≠ HMAC(seal key, 00400500)`, in either direction, on every entry.
+:::caution[Erratum: the per-file values were not inert]
+`00400500` and `00410500` were long listed here as unidentified and harmless,
+and oxzed wrote random bytes in them. The test behind that conclusion only
+**opened** the archive in the client, which lists it without complaint. The
+client checks `00410500` when it **extracts**, and refused every file of every
+archive oxzed had written. They are the
+[per-file seals](#a-pair-of-seals-per-file), now computed.
+
+The enumeration that failed on them had the right ingredients, key, `file_id`,
+stream, but not the shape: a digest per 512-byte block, XORed.
+:::
 
 ## What this implies
 

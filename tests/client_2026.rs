@@ -186,3 +186,112 @@ fn seal_pairs_verify() {
         }
     }
 }
+
+/// Every file carries two seals in its catalog entry, one over its content
+/// and one over its stream as stored. The client refuses to extract a file
+/// whose stream seal is wrong, so the formula has to be the client's own:
+/// recompute both for every file the client sealed.
+///
+/// `zed2026-tree.zed` is what makes this test bite: 32 files whose sizes sit
+/// on either side of the 512-byte block, an empty one, and one of 1 MiB.
+#[test]
+fn file_seals_match_the_client() {
+    let names = [
+        "zed2026-small.zed",
+        "zed2026-big.zed",
+        "zed2026-tree.zed",
+        "zed2026-cert.zed",
+        "zed2026-two-passwords.zed",
+    ];
+    let found: Vec<PathBuf> = names
+        .iter()
+        .map(|n| dir().join(n))
+        .filter(|p| p.exists())
+        .collect();
+    if found.is_empty() {
+        eprintln!("fixtures missing, test skipped");
+        return;
+    }
+    let mut checked = 0;
+    for path in found {
+        let meta = oxzed::read_metadata(&path).expect("metadata");
+        let key = extract::unlock(&meta, Some(LOGIN), PASSWORD).expect("unlock");
+        let seal_key = seals::archive_seal_key(&path, &key)
+            .expect("seal key")
+            .expect("a 2026 archive has a seal key");
+        let mut container = oxzed::cfb::Container::open(&path).expect("container");
+
+        for entry in meta.entries.iter().filter(|e| !e.is_dir) {
+            let stored = extract::file_stream(&mut container, entry).expect("stream");
+            let content =
+                extract::file_contents(&mut container, &meta, &key, entry).expect("content");
+            assert_eq!(
+                seals::check_file_seal(
+                    &seal_key,
+                    &entry.file_id,
+                    entry.stream_seal.as_deref(),
+                    &stored
+                ),
+                seals::Verdict::Valid,
+                "stream seal of {:?} in {}",
+                entry.halfanon,
+                path.display()
+            );
+            assert_eq!(
+                seals::check_file_seal(
+                    &seal_key,
+                    &entry.file_id,
+                    entry.content_seal.as_deref(),
+                    &content
+                ),
+                seals::Verdict::Valid,
+                "content seal of {:?} in {}",
+                entry.halfanon,
+                path.display()
+            );
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no file was checked");
+}
+
+/// The client's second access types, read back: a certificate access next to
+/// a password one, and two password accesses.
+#[test]
+fn several_accesses_are_listed_and_usable() {
+    let two = dir().join("zed2026-two-passwords.zed");
+    if two.exists() {
+        let meta = oxzed::read_metadata(&two).expect("metadata");
+        let logins: Vec<&str> = meta.access.iter().map(|a| a.login.as_str()).collect();
+        assert_eq!(logins, ["refuser", "alice"]);
+        // Each password opens the same archive key.
+        let a = extract::unlock(&meta, Some("refuser"), PASSWORD).expect("refuser");
+        let b = extract::unlock(&meta, Some("alice"), "Alice-Pw-42").expect("alice");
+        assert_eq!(*a, *b);
+        assert!(extract::unlock(&meta, Some("alice"), PASSWORD).is_err());
+        // Without a login the choice is ambiguous, and said so.
+        assert!(matches!(
+            extract::unlock(&meta, None, PASSWORD),
+            Err(oxzed::Error::AmbiguousUser(_))
+        ));
+    } else {
+        eprintln!("fixture missing, part skipped");
+    }
+
+    let cert = dir().join("zed2026-cert.zed");
+    if cert.exists() {
+        let meta = oxzed::read_metadata(&cert).expect("metadata");
+        assert_eq!(meta.access.len(), 2);
+        assert!(matches!(meta.access[0].kind, AccessKind::Password { .. }));
+        let AccessKind::Rsa { certificate } = &meta.access[1].kind else {
+            panic!("certificate access expected");
+        };
+        assert_eq!(meta.access[1].login, "dave");
+        // A DER certificate: SEQUENCE, long form length.
+        assert_eq!(certificate[..2], [0x30, 0x82]);
+        // The password access is the only one of its kind: no login needed.
+        extract::unlock(&meta, None, PASSWORD).expect("password access");
+    } else {
+        eprintln!("fixture missing, part skipped");
+    }
+}

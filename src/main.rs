@@ -26,6 +26,7 @@ fn main() -> Result<()> {
             password,
             dry_run,
             overwrite,
+            no_verify,
         } => extract(
             &archive,
             &output,
@@ -33,6 +34,7 @@ fn main() -> Result<()> {
             &password,
             dry_run,
             overwrite,
+            no_verify,
         ),
         cli::Command::Create {
             files,
@@ -194,11 +196,16 @@ fn extract(
     password_src: &cli::PasswordSource,
     dry_run: bool,
     overwrite: bool,
+    no_verify: bool,
 ) -> Result<()> {
+    use oxzed::seals::Verdict;
+
     let meta = oxzed::read_metadata(path).with_context(|| format!("reading {}", path.display()))?;
 
     let password = read_password(password_src)?;
     let key = oxzed::extract::unlock(&meta, login, &password)?;
+    // Absent from archives that predate the seals: nothing to check then.
+    let seal_key = oxzed::seals::archive_seal_key(path, &key)?;
 
     let mut container = oxzed::cfb::Container::open(path)?;
 
@@ -238,8 +245,49 @@ fn extract(
             continue;
         }
 
-        let data = oxzed::extract::file_contents(&mut container, &meta, &key, entry)
+        let stored = oxzed::extract::file_stream(&mut container, entry)
+            .with_context(|| format!("reading {name:?}"))?;
+
+        // The stream seal is checked before anything is decrypted, as the
+        // client does: it is what tells a stream the creator wrote from one
+        // substituted afterwards.
+        if let Some(seal_key) = &seal_key {
+            let verdict = oxzed::seals::check_file_seal(
+                seal_key,
+                &entry.file_id,
+                entry.stream_seal.as_deref(),
+                &stored,
+            );
+            if verdict == Verdict::Altered {
+                if no_verify {
+                    eprintln!("warning: {name:?}: the stored stream does not match its seal");
+                } else {
+                    anyhow::bail!(
+                        "{name:?}: the stored stream does not match its seal; the archive \
+                         was modified after its creation (--no-verify extracts it anyway)"
+                    );
+                }
+            }
+        }
+
+        let compressed = oxzed::extract::decrypt_stream(&meta, &key, entry, &stored)
             .with_context(|| format!("decrypting {name:?}"))?;
+        let data = oxzed::extract::decompress(entry, &compressed)
+            .with_context(|| format!("decompressing {name:?}"))?;
+
+        // The content seal is not something the client checks on extraction,
+        // so a mismatch is reported without refusing the file.
+        if let Some(seal_key) = &seal_key {
+            let verdict = oxzed::seals::check_file_seal(
+                seal_key,
+                &entry.file_id,
+                entry.content_seal.as_deref(),
+                &data,
+            );
+            if verdict == Verdict::Altered {
+                eprintln!("warning: {name:?}: the content does not match its content seal");
+            }
+        }
 
         // The catalog declares the plaintext size: a mismatch signals a corrupt
         // archive or a flaw in our decryption.

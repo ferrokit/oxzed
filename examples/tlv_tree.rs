@@ -2,11 +2,13 @@
 //! tags and lengths, values only when short. Meant for `diff`, to see what one
 //! client version writes that another does not.
 //!
-//! usage: tlv_tree <archive.zed>
+//! usage: tlv_tree <archive.zed> [--hex]
+//!
+//! `--hex` prints every value in full, for feeding a field to another tool.
 
 use oxzed::tlv::Tlv;
 
-fn walk(data: &[u8], depth: usize) {
+fn walk(data: &[u8], depth: usize, full: bool) {
     let Ok(tlv) = Tlv::parse(data) else {
         println!("{}(unparsable, {} bytes)", "  ".repeat(depth), data.len());
         return;
@@ -17,9 +19,9 @@ fn walk(data: &[u8], depth: usize) {
         // The third byte is the value's type; 06 is a nested block.
         if tag[2] == 0x06 {
             println!("{}{name} {{", "  ".repeat(depth));
-            walk(&f.value, depth + 1);
+            walk(&f.value, depth + 1, full);
             println!("{}}}", "  ".repeat(depth));
-        } else if tag[2] == 0x02 && f.value.len() <= 8 {
+        } else if full || (tag[2] == 0x02 && f.value.len() <= 8) {
             let v: String = f.value.iter().map(|b| format!("{b:02x}")).collect();
             println!("{}{name} = {v}", "  ".repeat(depth));
         } else {
@@ -31,7 +33,8 @@ fn walk(data: &[u8], depth: usize) {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args()
         .nth(1)
-        .ok_or("usage: tlv_tree <archive.zed>")?;
+        .ok_or("usage: tlv_tree <archive.zed> [--hex]")?;
+    let full = std::env::args().any(|a| a == "--hex");
     let mut c = oxzed::cfb::Container::open(std::path::Path::new(&path))?;
     let props = oxzed::oleps::parse(&c.metadata_stream()?)?;
     for name in ["_ctlfile", "_catalog", "_seals"] {
@@ -41,9 +44,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         println!("## {name}");
         if name == "_ctlfile" {
-            walk(&oxzed::meta::deobfuscate_ctlfile(raw)?, 0);
+            walk(&oxzed::meta::deobfuscate_ctlfile(raw)?, 0, full);
         } else {
-            walk(raw, 0);
+            walk(raw, 0, full);
         }
     }
     Ok(())

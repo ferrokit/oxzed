@@ -65,6 +65,15 @@ pub enum Command {
         /// Without it, extraction stops at the first file it would overwrite.
         #[arg(long)]
         overwrite: bool,
+
+        /// Extracts files whose stored stream does not match its seal.
+        ///
+        /// Each file carries a keyed seal of its encrypted stream. A mismatch
+        /// means the archive was modified by someone without the secret, and
+        /// the official client refuses to extract such a file; so does oxzed
+        /// unless this is given, in which case it only warns.
+        #[arg(long)]
+        no_verify: bool,
     },
 
     /// Creates an encrypted archive.

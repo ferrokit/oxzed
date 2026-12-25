@@ -105,6 +105,11 @@ pub struct Entry {
     pub size: Option<u64>,
     pub last_write: Option<i64>,
     pub is_dir: bool,
+    /// Seal of the content (`00400500`), when the entry carries one. See
+    /// [`crate::seals::file_seal`].
+    pub content_seal: Option<Vec<u8>>,
+    /// Seal of the stream as stored (`00410500`), when the entry carries one.
+    pub stream_seal: Option<Vec<u8>>,
 }
 
 impl Entry {
@@ -349,6 +354,8 @@ pub fn parse(ctlfile: &[u8], catalog: &[u8], property_names: Vec<String>) -> Res
                 .map(|v| as_u64_le("file_size", v))
                 .transpose()?,
             last_write: f.get(T_FILE_LASTWRITETIME).and_then(filetime_to_unix),
+            content_seal: f.get(crate::seals::T_CONTENT_SEAL).map(<[u8]>::to_vec),
+            stream_seal: f.get(crate::seals::T_STREAM_SEAL).map(<[u8]>::to_vec),
             // `is_dir` is **one** byte, not four: the 2017 spec states uint32be,
             // but its type ends in `0100`, the uchar convention (like `priv1`,
             // which the same spec documents correctly). Observed on a 2025
@@ -427,6 +434,8 @@ mod tests {
             size: None,
             last_write: None,
             is_dir: false,
+            content_seal: None,
+            stream_seal: None,
         };
         assert_eq!(
             e.stream_name().as_deref(),
