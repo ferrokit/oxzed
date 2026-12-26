@@ -225,7 +225,10 @@ fn load(path: &Path, password: &str) -> Result<Context, Err> {
         named("pba_salt", field(&access, T_PBA_SALT)?),
         named("files_iv", files_iv),
         named("00220300", field(&fileprops, T_GUID_22).unwrap_or_default()),
-        named("80250300", field(&fileprops, T_UNKNOWN_25).unwrap_or_default()),
+        named(
+            "80250300",
+            field(&fileprops, T_UNKNOWN_25).unwrap_or_default(),
+        ),
         named("00e20500 (wrap IV)", wrap_iv),
     ];
 
@@ -305,10 +308,7 @@ fn load(path: &Path, password: &str) -> Result<Context, Err> {
         named("three SHA-256 concatenated", sha_only),
         named("three HMAC concatenated", mac_only),
         named("seal stream payload (TLV only)", payload.clone()),
-        named(
-            "payload, digest field zeroed",
-            payload_zeroed,
-        ),
+        named("payload, digest field zeroed", payload_zeroed),
         named(
             "payload before the digest",
             payload.get(..108).unwrap_or_default().to_vec(),
@@ -481,9 +481,7 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || needle.len() > haystack.len() {
         return None;
     }
-    haystack
-        .windows(needle.len())
-        .position(|w| w == needle)
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 fn utf16be_nul(s: &str) -> Vec<u8> {
@@ -849,8 +847,16 @@ fn pair_relation(ctx: &Context) {
         println!(
             "  {:<24} 00410500 = HMAC(k, 00400500)? {}   00400500 = HMAC(k, 00410500)? {}",
             e.name,
-            if direct.as_slice() == d41.as_slice() { "YES" } else { "no" },
-            if swapped.as_slice() == d40.as_slice() { "YES" } else { "no" },
+            if direct.as_slice() == d41.as_slice() {
+                "YES"
+            } else {
+                "no"
+            },
+            if swapped.as_slice() == d40.as_slice() {
+                "YES"
+            } else {
+                "no"
+            },
         );
     }
 }
@@ -861,7 +867,11 @@ fn save_streams(path: &Path, out: &Path) -> Result<(), Err> {
     use std::io::Read;
 
     std::fs::create_dir_all(out)?;
-    let stem = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
+    let stem = path
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
     let mut comp = cfb::CompoundFile::open(std::fs::File::open(path)?)?;
     let entries: Vec<(String, String)> = comp
         .walk()
@@ -872,7 +882,13 @@ fn save_streams(path: &Path, out: &Path) -> Result<(), Err> {
     for (full, name) in entries {
         let safe: String = name
             .chars()
-            .map(|c| if c.is_alphanumeric() || c == '_' { c } else { '-' })
+            .map(|c| {
+                if c.is_alphanumeric() || c == '_' {
+                    c
+                } else {
+                    '-'
+                }
+            })
             .collect();
         let mut buf = Vec::new();
         comp.open_stream(&full)?.read_to_end(&mut buf)?;

@@ -13,6 +13,7 @@ passwords*
 
 # --- Proprietary Prim'X binary: not redistributable ---
 *.deb
+*.rpm
 sandbox/
 references/*.zip
 

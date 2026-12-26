@@ -63,15 +63,14 @@ pub fn seal_key(ctlfile_plain: &[u8], archive_key: &[u8]) -> Result<Zeroizing<Ve
     let wrapped = block
         .get(T_WRAPPED_KEY)
         .ok_or(Error::MissingField("00e00500 (wrapped secondary key)"))?;
-    let iv: [u8; 16] = block
+    let iv = block
         .get(T_WRAP_IV)
-        .ok_or(Error::MissingField("00e20500 (wrapping IV)"))?
-        .try_into()
-        .map_err(|_| Error::BadFieldSize {
-            field: "00e20500",
-            len: 0,
-            expected: "16",
-        })?;
+        .ok_or(Error::MissingField("00e20500 (wrapping IV)"))?;
+    let iv: [u8; 16] = iv.try_into().map_err(|_| Error::BadFieldSize {
+        field: "00e20500",
+        len: iv.len(),
+        expected: "16",
+    })?;
 
     let padded = crate::crypto::block::cbc_decrypt(archive_key, &iv, wrapped)?;
     Ok(Zeroizing::new(crate::extract::strip_pkcs7(padded)?))
@@ -83,6 +82,81 @@ pub fn pair(seal_key: &[u8], object: &[u8]) -> ([u8; 32], [u8; 32]) {
     sha.copy_from_slice(&Sha256::digest(object));
     let mac = hmac_sha256(seal_key, &sha);
     (sha, mac)
+}
+
+/// Catalog entry field: seal of the file's **content**, before compression.
+pub const T_CONTENT_SEAL: Tag = Tag::new([0x00, 0x40, 0x05, 0x00]);
+/// Catalog entry field: seal of the file's **stream as stored**, i.e. the
+/// compressed then encrypted bytes. This is the one the client checks before
+/// it extracts a file.
+pub const T_STREAM_SEAL: Tag = Tag::new([0x00, 0x41, 0x05, 0x00]);
+
+/// Size of the blocks a file seal hashes one by one. It equals the encryption
+/// chunk size, though the content seal cuts the *plaintext* the same way.
+pub const FILE_SEAL_BLOCK: usize = 512;
+
+/// The seal of one file, over `data`: its content or its stored stream.
+///
+/// ```text
+/// h(i)  = SHA-256(i as u64 little-endian || file_id || block i of 512 bytes)
+/// seal  = HMAC-SHA-256(seal key, file_id || h(0) xor h(1) xor ...)
+/// ```
+///
+/// The block digests are combined by XOR, which is what lets the client
+/// update a seal when it rewrites one block of a large file; the index and
+/// the file identifier in each digest keep blocks from being swapped, within
+/// a file or across files. Empty data has no block, so the XOR is 32 zero
+/// bytes.
+///
+/// `tests/client_2026.rs` checks both seals of every file of archives that
+/// ZED! FREE 2026.3.6 wrote.
+pub fn file_seal(seal_key: &[u8], file_id: &[u8], data: &[u8]) -> [u8; 32] {
+    let mut combined = [0u8; 32];
+    for (index, block) in data.chunks(FILE_SEAL_BLOCK).enumerate() {
+        let mut h = Sha256::new();
+        h.update((index as u64).to_le_bytes());
+        h.update(file_id);
+        h.update(block);
+        for (c, b) in combined.iter_mut().zip(h.finalize()) {
+            *c ^= b;
+        }
+    }
+    let mut message = Vec::with_capacity(file_id.len() + 32);
+    message.extend_from_slice(file_id);
+    message.extend_from_slice(&combined);
+    hmac_sha256(seal_key, &message)
+}
+
+/// Checks one of an entry's seals against the data it should cover.
+///
+/// [`Verdict::Absent`] when the entry carries none, as in archives older than
+/// the seals.
+pub fn check_file_seal(
+    seal_key: &[u8],
+    file_id: &[u8],
+    stored: Option<&[u8]>,
+    data: &[u8],
+) -> Verdict {
+    match stored {
+        None => Verdict::Absent,
+        Some(s) if s == file_seal(seal_key, file_id, data) => Verdict::Valid,
+        Some(_) => Verdict::Altered,
+    }
+}
+
+/// The seal key of the archive at `path`, or `None` when the archive has no
+/// `801c0600` block and therefore no seals to check.
+pub fn archive_seal_key(
+    path: &std::path::Path,
+    archive_key: &[u8],
+) -> Result<Option<Zeroizing<Vec<u8>>>> {
+    let mut container = crate::cfb::Container::open(path)?;
+    let props = crate::oleps::parse(&container.metadata_stream()?)?;
+    let plain = crate::meta::deobfuscate_ctlfile(props.get("_ctlfile")?)?;
+    if Tlv::parse(&plain)?.get(T_BLOCK_1C).is_none() {
+        return Ok(None);
+    }
+    seal_key(&plain, archive_key).map(Some)
 }
 
 /// Builds the `_seals` property for the objects an archive carries.
@@ -158,16 +232,12 @@ pub fn build_stream(root: &[u8], created_at_filetime: [u8; 8]) -> Vec<u8> {
     const T_RECORDS: Tag = Tag::new([0x80, 0x13, 0x06, 0x00]);
     const T_ROOT: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
 
-    /// Observed in every archive: 0x00100000, i.e. 1 MiB. Every fixture holds
-    /// less than that and carries exactly one root digest, which reads as one
-    /// digest per segment of this size.
-    const SEGMENT_SIZE: u32 = 0x0010_0000;
     /// Size of the stream as the client allocates it, mostly zeros.
     const STREAM_SIZE: usize = 8192;
 
     let mut params = Vec::new();
     params.extend(field(T_P1, &1u32.to_be_bytes()));
-    params.extend(field(T_SEGMENT_SIZE, &SEGMENT_SIZE.to_be_bytes()));
+    params.extend(field(T_SEGMENT_SIZE, &(SEGMENT_SIZE as u32).to_be_bytes()));
     params.extend(field(T_P3, &2u32.to_be_bytes()));
 
     let mut record = Vec::new();
@@ -221,10 +291,14 @@ pub fn stream_root(seal_stream: &[u8]) -> Option<Vec<u8>> {
     params.get(T_ROOT).map(<[u8]>::to_vec)
 }
 
+/// Size of the segments the container is hashed in: 1 MiB, the value of the
+/// stream's `80220200` parameter.
+pub const SEGMENT_SIZE: usize = 0x0010_0000;
+
 /// The seal stream's root digest, computed over a whole container.
 ///
 /// ```text
-/// root = HMAC-SHA-256(seal key, SHA-256(container, payload masked) || date)
+/// root = HMAC-SHA-256(seal key, SHA-256(segment 0) || SHA-256(segment 1) || ... || date)
 /// ```
 ///
 /// The container is hashed **as a file**, every byte of it, which is why a
@@ -232,11 +306,19 @@ pub fn stream_root(seal_stream: &[u8]) -> Option<Vec<u8>> {
 /// sector layout differs. The seal stream's own payload is masked with
 /// [`MASK`] so the digest does not cover itself, and the date is the stream's
 /// `80110500` field, which binds the digest to the moment it was taken.
+///
+/// The file is cut into [`SEGMENT_SIZE`] pieces, the last one shorter, and
+/// each is hashed on its own. There is still **one** stored digest whatever
+/// the size: the segment hashes are concatenated into the HMAC's message, they
+/// are not stored. A container under 1 MiB has a single segment, and the
+/// formula reduces to `HMAC(key, SHA-256(container) || date)`.
 pub fn root_digest(container: &[u8], payload_at: usize, seal_key: &[u8]) -> Result<[u8; 32]> {
     let end = payload_at
         .checked_add(PAYLOAD_LEN)
         .filter(|e| *e <= container.len())
-        .ok_or(Error::MissingField("seal stream payload inside the container"))?;
+        .ok_or(Error::MissingField(
+            "seal stream payload inside the container",
+        ))?;
 
     let date: [u8; 8] = container[payload_at + DATE_OFFSET..payload_at + DATE_OFFSET + 8]
         .try_into()
@@ -245,9 +327,11 @@ pub fn root_digest(container: &[u8], payload_at: usize, seal_key: &[u8]) -> Resu
     let mut masked = container.to_vec();
     masked[payload_at..end].fill(MASK);
 
-    let mut message = [0u8; 40];
-    message[..32].copy_from_slice(&Sha256::digest(&masked));
-    message[32..].copy_from_slice(&date);
+    let mut message = Vec::with_capacity(masked.len().div_ceil(SEGMENT_SIZE) * 32 + 8);
+    for segment in masked.chunks(SEGMENT_SIZE) {
+        message.extend_from_slice(&Sha256::digest(segment));
+    }
+    message.extend_from_slice(&date);
     Ok(hmac_sha256(seal_key, &message))
 }
 

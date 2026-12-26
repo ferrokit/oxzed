@@ -1,7 +1,8 @@
 mod cli;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -24,16 +25,31 @@ fn main() -> Result<()> {
             login,
             password,
             dry_run,
-        } => extract(&archive, &output, login.as_deref(), &password, dry_run),
+            overwrite,
+            no_verify,
+        } => extract(
+            &archive,
+            &output,
+            login.as_deref(),
+            &password,
+            dry_run,
+            overwrite,
+            no_verify,
+        ),
         cli::Command::Create {
             files,
             output,
             login,
             key_size,
+            kdf,
             template,
             no_seal_stream,
             password,
         } => {
+            let derivation = match kdf {
+                cli::KdfArg::Pkcs12Sha256 => oxzed::crypto::HashFunc::Sha256,
+                cli::KdfArg::Pbkdf2Sha512 => oxzed::crypto::HashFunc::Pbkdf2Sha512,
+            };
             let size = match key_size {
                 cli::KeySizeArg::Aes128 => oxzed::create::KeySize::Aes128,
                 cli::KeySizeArg::Aes256 => oxzed::create::KeySize::Aes256,
@@ -43,6 +59,7 @@ fn main() -> Result<()> {
                 &output,
                 &login,
                 size,
+                derivation,
                 template.as_deref(),
                 !no_seal_stream,
                 &password,
@@ -51,11 +68,13 @@ fn main() -> Result<()> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create(
     files: &[PathBuf],
     output: &Path,
     login: &str,
     key_size: oxzed::create::KeySize,
+    derivation: oxzed::crypto::HashFunc,
     template: Option<&Path>,
     seal_stream: bool,
     password_src: &cli::PasswordSource,
@@ -102,10 +121,11 @@ fn create(
         }
     };
 
-    let password = Zeroizing::new(read_password(password_src)?);
+    let password = read_new_password(password_src)?;
     let opts = oxzed::create::Options {
         login: login.to_string(),
         key_size,
+        derivation,
         template,
         seal_stream,
     };
@@ -126,16 +146,47 @@ fn create(
     Ok(())
 }
 
-fn read_password(src: &cli::PasswordSource) -> Result<String> {
+fn read_password(src: &cli::PasswordSource) -> Result<Zeroizing<String>> {
     if src.password_stdin {
-        let mut s = String::new();
+        // The line is wiped as well as the trimmed copy made from it.
+        let mut s = Zeroizing::new(String::new());
         std::io::stdin()
             .read_line(&mut s)
             .context("reading the password from standard input")?;
-        Ok(s.trim_end_matches(['\n', '\r']).to_string())
+        Ok(Zeroizing::new(s.trim_end_matches(['\n', '\r']).to_string()))
     } else {
-        rpassword::prompt_password("Password: ").context("reading the password")
+        rpassword::prompt_password("Password: ")
+            .map(Zeroizing::new)
+            .context("reading the password")
     }
+}
+
+/// Reads the password of an archive about to be created.
+///
+/// Typed interactively, it is asked twice: a typo here produces an archive
+/// nobody can open, and there is no way back from that.
+fn read_new_password(src: &cli::PasswordSource) -> Result<Zeroizing<String>> {
+    let password = read_password(src)?;
+    if !src.password_stdin {
+        let again = rpassword::prompt_password("Confirm password: ")
+            .map(Zeroizing::new)
+            .context("reading the password")?;
+        if *again != *password {
+            anyhow::bail!("the two passwords differ; nothing was written");
+        }
+    }
+    Ok(password)
+}
+
+/// Makes a string taken from the archive safe to print.
+///
+/// Names, logins and the like are data the archive's author chose. Printed
+/// raw, a control character in them reaches the terminal, escape sequences
+/// included.
+fn printable(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { '\u{00b7}' } else { c })
+        .collect()
 }
 
 fn extract(
@@ -144,17 +195,27 @@ fn extract(
     login: Option<&str>,
     password_src: &cli::PasswordSource,
     dry_run: bool,
+    overwrite: bool,
+    no_verify: bool,
 ) -> Result<()> {
+    use oxzed::seals::Verdict;
+
     let meta = oxzed::read_metadata(path).with_context(|| format!("reading {}", path.display()))?;
 
-    let password = Zeroizing::new(read_password(password_src)?);
+    let password = read_password(password_src)?;
     let key = oxzed::extract::unlock(&meta, login, &password)?;
+    // Absent from archives that predate the seals: nothing to check then.
+    let seal_key = oxzed::seals::archive_seal_key(path, &key)?;
 
     let mut container = oxzed::cfb::Container::open(path)?;
 
     // Topological order: every parent is created before its children,
     // including nested directories.
     let mut paths: HashMap<Vec<u8>, PathBuf> = HashMap::new();
+    // Destinations already claimed by an entry of this archive: two entries
+    // with the same name in the same directory would otherwise overwrite one
+    // another, and only the last would survive.
+    let mut claimed: HashSet<PathBuf> = HashSet::new();
     for entry in meta.hierarchy_order()? {
         // `safe_filename` rejects names that would allow writing outside the
         // destination directory; the check lives in the library so that every
@@ -171,6 +232,9 @@ fn extract(
                 .ok_or_else(|| anyhow::anyhow!("parent directory not found for {name:?}"))?
         };
         let dest = parent.join(&name);
+        if !claimed.insert(dest.clone()) {
+            return Err(oxzed::Error::DuplicateName(name).into());
+        }
 
         if entry.is_dir {
             paths.insert(entry.file_id.clone(), dest.clone());
@@ -181,8 +245,49 @@ fn extract(
             continue;
         }
 
-        let data = oxzed::extract::file_contents(&mut container, &meta, &key, entry)
+        let stored = oxzed::extract::file_stream(&mut container, entry)
+            .with_context(|| format!("reading {name:?}"))?;
+
+        // The stream seal is checked before anything is decrypted, as the
+        // client does: it is what tells a stream the creator wrote from one
+        // substituted afterwards.
+        if let Some(seal_key) = &seal_key {
+            let verdict = oxzed::seals::check_file_seal(
+                seal_key,
+                &entry.file_id,
+                entry.stream_seal.as_deref(),
+                &stored,
+            );
+            if verdict == Verdict::Altered {
+                if no_verify {
+                    eprintln!("warning: {name:?}: the stored stream does not match its seal");
+                } else {
+                    anyhow::bail!(
+                        "{name:?}: the stored stream does not match its seal; the archive \
+                         was modified after its creation (--no-verify extracts it anyway)"
+                    );
+                }
+            }
+        }
+
+        let compressed = oxzed::extract::decrypt_stream(&meta, &key, entry, &stored)
             .with_context(|| format!("decrypting {name:?}"))?;
+        let data = oxzed::extract::decompress(entry, &compressed)
+            .with_context(|| format!("decompressing {name:?}"))?;
+
+        // The content seal is not something the client checks on extraction,
+        // so a mismatch is reported without refusing the file.
+        if let Some(seal_key) = &seal_key {
+            let verdict = oxzed::seals::check_file_seal(
+                seal_key,
+                &entry.file_id,
+                entry.content_seal.as_deref(),
+                &data,
+            );
+            if verdict == Verdict::Altered {
+                eprintln!("warning: {name:?}: the content does not match its content seal");
+            }
+        }
 
         // The catalog declares the plaintext size: a mismatch signals a corrupt
         // archive or a flaw in our decryption.
@@ -199,7 +304,27 @@ fn extract(
             if let Some(p) = dest.parent() {
                 fs::create_dir_all(p)?;
             }
-            fs::write(&dest, &data)?;
+            // `create_new` refuses an existing file atomically, and does not
+            // follow a symbolic link planted at the destination.
+            let mut options = fs::OpenOptions::new();
+            options.write(true);
+            if overwrite {
+                options.create(true).truncate(true);
+            } else {
+                options.create_new(true);
+            }
+            let mut file = options.open(&dest).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    anyhow::anyhow!(
+                        "{} already exists; use --overwrite to replace it",
+                        dest.display()
+                    )
+                } else {
+                    anyhow::Error::new(e).context(format!("writing {}", dest.display()))
+                }
+            })?;
+            file.write_all(&data)
+                .with_context(|| format!("writing {}", dest.display()))?;
         }
         println!("  file   {} ({} bytes)", dest.display(), data.len());
     }
@@ -222,7 +347,7 @@ fn list(
     // Real names are encrypted with the archive key: without the secret, only
     // the half-anonymized name the format leaves in clear is available.
     let key = if with_names {
-        let password = Zeroizing::new(read_password(password_src)?);
+        let password = read_password(password_src)?;
         Some(oxzed::extract::unlock(&meta, login, &password)?)
     } else {
         None
@@ -242,10 +367,10 @@ fn list(
 fn print_archive(m: &Metadata) {
     println!("Archive");
     if let Some(name) = &m.global.archive_pathname {
-        println!("  original name       : {name}");
+        println!("  original name       : {}", printable(name));
     }
     if let Some(app) = &m.extra.created_with {
-        println!("  created with        : {app}");
+        println!("  created with        : {}", printable(app));
     }
     if let Some(t) = m.extra.creation_time {
         println!("  created on          : {}", fmt_time(t));
@@ -302,9 +427,9 @@ fn print_access(m: &Metadata) {
                     (None, Some(c)) => format!("unknown (code {c})"),
                     (None, None) => "unspecified".to_string(),
                 };
-                println!("  password · {}{suffix}", a.login);
+                println!("  password · {}{suffix}", printable(&a.login));
                 println!(
-                    "      PKCS#12 {h} derivation · PBE {} iter. ({}-byte salt) · PBA {} iter. ({}-byte salt)",
+                    "      {h} derivation · PBE {} iter. ({}-byte salt) · PBA {} iter. ({}-byte salt)",
                     opt(*pbe_iter),
                     pbe_salt.len(),
                     opt(*pba_iter),
@@ -312,7 +437,7 @@ fn print_access(m: &Metadata) {
                 );
             }
             AccessKind::Rsa { certificate } => {
-                println!("  RSA certificate · {}{suffix}", a.login);
+                println!("  RSA certificate · {}{suffix}", printable(&a.login));
                 println!("      {}-byte X509 certificate", certificate.len());
             }
         }
@@ -375,6 +500,7 @@ fn print_level(
     sorted.sort_by(|a, b| (!a.1.is_dir, &a.0).cmp(&(!b.1.is_dir, &b.0)));
 
     for (name, e) in sorted {
+        let name = printable(&name);
         let indent = "  ".repeat(depth + 1);
         if e.is_dir {
             println!("{indent}{name}/");
@@ -413,6 +539,7 @@ fn warn_unknown_properties(m: &Metadata) {
         .map(String::as_str)
         .filter(|n| !oxzed::KNOWN_PROPERTIES.contains(n))
         .collect();
+    let unknown: Vec<String> = unknown.into_iter().map(printable).collect();
     if !unknown.is_empty() {
         println!(
             "\nNote: properties not documented by the 2017 specification: {}",
@@ -425,10 +552,7 @@ fn print_streams(path: &Path) -> Result<()> {
     let container = oxzed::cfb::Container::open(path)?;
     println!("\nMS-CFB streams");
     for (name, len) in container.stream_names() {
-        let shown: String = name
-            .chars()
-            .map(|c| if c.is_control() { '·' } else { c })
-            .collect();
+        let shown = printable(&name);
         println!("  {shown:<40} {len:>8} B");
     }
     Ok(())

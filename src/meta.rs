@@ -1,5 +1,7 @@
 //! Archive metadata model and parsing of the `_ctlfile` / `_catalog` TLV.
 
+use std::collections::HashSet;
+
 use crate::crypto::{self, EncryptionMode, HashFunc};
 use crate::error::{Error, Result};
 use crate::tlv::{as_u32, as_u64_le, as_utf16, filetime_to_unix, Tag, Tlv};
@@ -103,6 +105,11 @@ pub struct Entry {
     pub size: Option<u64>,
     pub last_write: Option<i64>,
     pub is_dir: bool,
+    /// Seal of the content (`00400500`), when the entry carries one. See
+    /// [`crate::seals::file_seal`].
+    pub content_seal: Option<Vec<u8>>,
+    /// Seal of the stream as stored (`00410500`), when the entry carries one.
+    pub stream_seal: Option<Vec<u8>>,
 }
 
 impl Entry {
@@ -200,24 +207,45 @@ impl Metadata {
     /// The errors returned separate two malformed archives that are not handled
     /// the same way: a missing parent (orphan entry) and a cycle in the
     /// hierarchy.
+    ///
+    /// Identifiers are checked first. Two entries sharing one, or a directory
+    /// carrying the root's (empty or all zeros), would make "the children of
+    /// this directory" ambiguous: such a directory can be its own child, which
+    /// no ordering detects and which sends a recursive walk into a loop.
     pub fn hierarchy_order(&self) -> Result<Vec<&Entry>> {
         let is_root = |id: &[u8]| id.is_empty() || id.iter().all(|&b| b == 0);
+
+        let mut seen: HashSet<&[u8]> = HashSet::with_capacity(self.entries.len());
+        for e in &self.entries {
+            if e.is_dir && is_root(&e.file_id) {
+                return Err(Error::InvalidEntryId(format!(
+                    "a directory carries the root identifier ({:?})",
+                    hex::encode(&e.file_id)
+                )));
+            }
+            if !seen.insert(e.file_id.as_slice()) {
+                return Err(Error::InvalidEntryId(format!(
+                    "{:?} is used by several entries",
+                    hex::encode(&e.file_id)
+                )));
+            }
+        }
 
         let mut remaining: Vec<&Entry> = self.entries.iter().collect();
         // Directories first on each pass: a file cannot be anybody's parent,
         // so placing it early never helps.
         remaining.sort_by_key(|e| !e.is_dir);
 
-        let mut known: Vec<&[u8]> = Vec::new();
+        let mut known: HashSet<&[u8]> = HashSet::new();
         let mut order: Vec<&Entry> = Vec::with_capacity(remaining.len());
 
         while !remaining.is_empty() {
             let before = remaining.len();
             remaining.retain(|e| {
-                let ready = is_root(&e.parent_id) || known.iter().any(|id| *id == e.parent_id);
+                let ready = is_root(&e.parent_id) || known.contains(e.parent_id.as_slice());
                 if ready {
                     if e.is_dir {
-                        known.push(&e.file_id);
+                        known.insert(&e.file_id);
                     }
                     order.push(e);
                 }
@@ -226,11 +254,18 @@ impl Metadata {
 
             if remaining.len() == before {
                 // No more progress: either a parent is missing, or the
-                // remaining entries reference each other in a loop.
-                let ids: Vec<&[u8]> = self.entries.iter().map(|e| e.file_id.as_slice()).collect();
+                // remaining entries reference each other in a loop. Only a
+                // directory can be a parent: an entry pointing at a file is an
+                // orphan, not a cycle.
+                let dirs: HashSet<&[u8]> = self
+                    .entries
+                    .iter()
+                    .filter(|e| e.is_dir)
+                    .map(|e| e.file_id.as_slice())
+                    .collect();
                 let orphan = remaining
                     .iter()
-                    .find(|e| !ids.iter().any(|id| *id == e.parent_id));
+                    .find(|e| !dirs.contains(e.parent_id.as_slice()));
                 return Err(match orphan {
                     Some(e) => Error::OrphanEntry(hex::encode(&e.parent_id)),
                     None => Error::HierarchyCycle,
@@ -319,6 +354,8 @@ pub fn parse(ctlfile: &[u8], catalog: &[u8], property_names: Vec<String>) -> Res
                 .map(|v| as_u64_le("file_size", v))
                 .transpose()?,
             last_write: f.get(T_FILE_LASTWRITETIME).and_then(filetime_to_unix),
+            content_seal: f.get(crate::seals::T_CONTENT_SEAL).map(<[u8]>::to_vec),
+            stream_seal: f.get(crate::seals::T_STREAM_SEAL).map(<[u8]>::to_vec),
             // `is_dir` is **one** byte, not four: the 2017 spec states uint32be,
             // but its type ends in `0100`, the uchar convention (like `priv1`,
             // which the same spec documents correctly). Observed on a 2025
@@ -397,6 +434,8 @@ mod tests {
             size: None,
             last_write: None,
             is_dir: false,
+            content_seal: None,
+            stream_seal: None,
         };
         assert_eq!(
             e.stream_name().as_deref(),

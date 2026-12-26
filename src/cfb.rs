@@ -46,7 +46,7 @@ impl Container {
     }
 
     /// Full paths of all streams, so that the ones nested in a storage can be
-    /// reached, `read_stream` needs a path, and `stream_names` only gives
+    /// reached: `read_stream` needs a path, and `stream_names` only gives
     /// base names.
     pub fn stream_paths(&self) -> Vec<String> {
         self.inner

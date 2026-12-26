@@ -1,11 +1,11 @@
-//! PKCS#12 key derivation, RFC 7292 appendix B.
+//! Password key derivation: PKCS#12 (RFC 7292 appendix B), and PBKDF2.
 //!
 //! Three values are derived from the same password, with different
 //! identifiers: the key (ID 1), the IV (ID 2) and the password verifier
 //! (ID 3).
 
 use sha1::Sha1;
-use sha2::{Digest, Sha256};
+use sha2::{Digest, Sha256, Sha512};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypto::HashFunc;
@@ -26,6 +26,12 @@ pub enum Purpose {
 /// The password is encoded in **UTF-16BE** with a trailing NUL character, as
 /// the RFC requires, not in UTF-16LE like the rest of the format, which is a
 /// classic source of mistakes.
+///
+/// [`HashFunc::Pbkdf2Sha512`] is the exception on both counts: the password
+/// goes in as UTF-8, and PBKDF2 has no identifier, so `purpose` is ignored and
+/// the first `size` bytes of the output come back. What distinguishes the
+/// verifier from the key is the salt, and the IV follows the key in the same
+/// output: see [`password_keys`].
 pub fn derive(
     hashfunc: HashFunc,
     password: &str,
@@ -34,6 +40,16 @@ pub fn derive(
     salt: &[u8],
     iterations: u32,
 ) -> Zeroizing<Vec<u8>> {
+    if hashfunc == HashFunc::Pbkdf2Sha512 {
+        return derive_raw(
+            hashfunc,
+            password.as_bytes(),
+            purpose,
+            size,
+            salt,
+            iterations,
+        );
+    }
     let mut secret: Vec<u8> = password
         .encode_utf16()
         .chain(std::iter::once(0))
@@ -65,6 +81,7 @@ pub fn derive_raw(
     match hashfunc {
         HashFunc::Sha1 => derive_with::<Sha1>(secret, purpose, size, salt, iterations, 64),
         HashFunc::Sha256 => derive_with::<Sha256>(secret, purpose, size, salt, iterations, 64),
+        HashFunc::Pbkdf2Sha512 => pbkdf2_hmac_sha512(secret, salt, iterations, size),
     }
 }
 
@@ -84,10 +101,11 @@ where
     // D: the identifier repeated over one block.
     let d = vec![purpose as u8; v];
     // S and P: salt and secret repeated up to a multiple of v.
+    // `p` is the secret repeated: wiped like the secret itself.
     let s = fill_to_multiple(salt, v);
-    let p = fill_to_multiple(secret, v);
+    let p = Zeroizing::new(fill_to_multiple(secret, v));
 
-    let mut i_buf = Zeroizing::new([s, p].concat());
+    let mut i_buf = Zeroizing::new([s.as_slice(), p.as_slice()].concat());
     let mut out: Vec<u8> = Vec::with_capacity(size.div_ceil(u) * u);
     let mut hasher = H::default();
 
@@ -116,6 +134,141 @@ where
 
     out.truncate(size);
     Zeroizing::new(out)
+}
+
+/// What a password yields for one access entry.
+pub struct PasswordKeys {
+    /// Compared with `pba_checksum`.
+    pub verifier: Zeroizing<Vec<u8>>,
+    /// Key decrypting the archive key, `key_len` bytes.
+    pub key: Zeroizing<Vec<u8>>,
+    pub iv: [u8; 16],
+}
+
+/// Derives the verifier, then the key and IV protecting the archive key.
+///
+/// The two derivations lay their output out differently:
+///
+/// | | verifier | key | IV |
+/// |---|---|---|---|
+/// | PKCS#12 | ID 3, `pba_salt` | ID 1, `pbe_salt`, 32 bytes truncated to `key_len` | ID 2, `pbe_salt` |
+/// | PBKDF2 | `pba_salt`, first bytes | `pbe_salt`, first `key_len` bytes | the 16 bytes after the key |
+///
+/// The PBKDF2 row was read off an AES-128 archive written by ZED! FREE
+/// 2026.3.6: of every 16-byte window of the output, only the one at offset 16
+/// decrypts an archive key that in turn decrypts the file names. That the IV
+/// follows the key, rather than sitting at offset 16 whatever the key size, is
+/// the natural reading and what the same client accepts in AES-256.
+#[allow(clippy::too_many_arguments)]
+pub fn password_keys(
+    hashfunc: HashFunc,
+    password: &str,
+    key_len: usize,
+    verifier_len: usize,
+    pbe_salt: &[u8],
+    pbe_iter: u32,
+    pba_salt: &[u8],
+    pba_iter: u32,
+) -> PasswordKeys {
+    let verifier = derive(
+        hashfunc,
+        password,
+        Purpose::Mac,
+        verifier_len,
+        pba_salt,
+        pba_iter,
+    );
+    let mut iv = [0u8; 16];
+    let key = if hashfunc == HashFunc::Pbkdf2Sha512 {
+        let out = derive(
+            hashfunc,
+            password,
+            Purpose::Key,
+            key_len + 16,
+            pbe_salt,
+            pbe_iter,
+        );
+        iv.copy_from_slice(&out[key_len..]);
+        Zeroizing::new(out[..key_len].to_vec())
+    } else {
+        iv.copy_from_slice(&derive(
+            hashfunc,
+            password,
+            Purpose::Iv,
+            16,
+            pbe_salt,
+            pbe_iter,
+        ));
+        let mut key = derive(hashfunc, password, Purpose::Key, 32, pbe_salt, pbe_iter);
+        key.truncate(key_len);
+        key
+    };
+    PasswordKeys { verifier, key, iv }
+}
+
+/// PBKDF2 (RFC 8018) with HMAC-SHA-512.
+///
+/// The derivation behind `pkcs12_hashfunc` = 43, which ZED! FREE 2026.3.6
+/// writes in place of the PKCS#12 one. `secret` is the password in **UTF-8**,
+/// with no terminator.
+///
+/// Written here like [`crate::crypto::mac`], and for the same reason. The two
+/// HMAC pads are hashed once and cloned for each iteration, which is what
+/// makes 200,000 of them bearable.
+pub fn pbkdf2_hmac_sha512(
+    secret: &[u8],
+    salt: &[u8],
+    iterations: u32,
+    size: usize,
+) -> Zeroizing<Vec<u8>> {
+    const BLOCK: usize = 128;
+    const OUT: usize = 64;
+
+    let mut k = Zeroizing::new([0u8; BLOCK]);
+    if secret.len() > BLOCK {
+        k[..OUT].copy_from_slice(&Sha512::digest(secret));
+    } else {
+        k[..secret.len()].copy_from_slice(secret);
+    }
+    let mut ipad = Zeroizing::new([0x36u8; BLOCK]);
+    let mut opad = Zeroizing::new([0x5cu8; BLOCK]);
+    for i in 0..BLOCK {
+        ipad[i] ^= k[i];
+        opad[i] ^= k[i];
+    }
+    let mut inner = Sha512::new();
+    Digest::update(&mut inner, ipad.as_slice());
+    let mut outer = Sha512::new();
+    Digest::update(&mut outer, opad.as_slice());
+
+    let hmac = |parts: &[&[u8]]| {
+        let mut h = inner.clone();
+        for part in parts {
+            Digest::update(&mut h, part);
+        }
+        let digest = h.finalize();
+        let mut h = outer.clone();
+        Digest::update(&mut h, digest);
+        h.finalize()
+    };
+
+    let mut out = Zeroizing::new(Vec::with_capacity(size.div_ceil(OUT) * OUT));
+    let mut block_no = 1u32;
+    while out.len() < size {
+        let mut u = hmac(&[salt, &block_no.to_be_bytes()]);
+        let mut t = Zeroizing::new([0u8; OUT]);
+        t.copy_from_slice(&u);
+        for _ in 1..iterations {
+            u = hmac(&[&u]);
+            for (a, b) in t.iter_mut().zip(u.iter()) {
+                *a ^= b;
+            }
+        }
+        out.extend_from_slice(t.as_slice());
+        block_no += 1;
+    }
+    out.truncate(size);
+    out
 }
 
 /// Repeats `src` until it fills a whole multiple of `v` bytes.
@@ -187,6 +340,65 @@ mod tests {
                 "{} / salt {salt}",
                 hash.label()
             );
+        }
+    }
+
+    /// PBKDF2-HMAC-SHA-512 against the usual published vectors ("password",
+    /// "salt"), then against a verifier written by ZED! FREE 2026.3.6.
+    #[test]
+    fn pbkdf2_sha512_vectors() {
+        let one = pbkdf2_hmac_sha512(b"password", b"salt", 1, 64);
+        assert_eq!(
+            hex::encode(&*one),
+            "867f70cf1ade02cff3752599a3a53dc4af34c7a669815ae5d513554e1c8cf252\
+             c02d470a285a0501bad999bfe943c08f050235d7d68b1da55e63f73b60a57fce"
+        );
+        let two = pbkdf2_hmac_sha512(b"password", b"salt", 2, 64);
+        assert_eq!(
+            hex::encode(&*two),
+            "e1d9c16aa681708a45f5c7c4e215ceb66e011a2e9f0040713f18aefdb866d53c\
+             f76cab2868a39b9f7840edce4fef5a82be67335c77a6068e04112754f27ccf4e"
+        );
+        // More than one output block, and a key longer than the hash block.
+        let long = pbkdf2_hmac_sha512(&[0x61; 200], b"salt", 3, 100);
+        assert_eq!(long.len(), 100);
+        assert_eq!(
+            &long[..64],
+            &*pbkdf2_hmac_sha512(&Sha512::digest([0x61; 200]), b"salt", 3, 64),
+            "a long key is replaced by its hash"
+        );
+
+        let salt = hex::decode("59d252ec007eddb5").unwrap();
+        let verifier = derive(
+            HashFunc::Pbkdf2Sha512,
+            "ChangeMe!",
+            Purpose::Mac,
+            8,
+            &salt,
+            200_000,
+        );
+        assert_eq!(hex::encode(&*verifier), "36b19899767ab7ac");
+    }
+
+    /// The IV follows the key in the PBKDF2 output, wherever the key ends.
+    #[test]
+    fn pbkdf2_key_then_iv() {
+        let salt = [7u8; 8];
+        let out = pbkdf2_hmac_sha512(b"pw", &salt, 50, 48);
+        for key_len in [16, 32] {
+            let k = password_keys(
+                HashFunc::Pbkdf2Sha512,
+                "pw",
+                key_len,
+                8,
+                &salt,
+                50,
+                &salt,
+                50,
+            );
+            assert_eq!(&*k.key, &out[..key_len]);
+            assert_eq!(k.iv, out[key_len..key_len + 16]);
+            assert_eq!(&*k.verifier, &out[..8], "same salt and count here");
         }
     }
 

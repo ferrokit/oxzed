@@ -291,3 +291,54 @@ fn displayed_and_extracted_names_match() {
         assert!(!raw.is_empty());
     }
 }
+
+/// An archive written under each derivation and key size reads back, and
+/// declares the derivation it was written with.
+#[test]
+fn every_derivation_and_key_size_round_trips() {
+    use oxzed::create::{Input, KeySize, Options};
+    use oxzed::crypto::HashFunc;
+
+    let dir = std::env::temp_dir().join("oxzed-derivations");
+    std::fs::create_dir_all(&dir).expect("temp dir");
+
+    for (derivation, code) in [(HashFunc::Sha256, 22), (HashFunc::Pbkdf2Sha512, 43)] {
+        for key_size in [KeySize::Aes128, KeySize::Aes256] {
+            let path = dir.join(format!("d{code}-{}.zed", key_size.bytes()));
+            oxzed::create::create_full(
+                &path,
+                "pass phrase é",
+                &[Input {
+                    name: "a.txt".into(),
+                    data: b"content".to_vec(),
+                }],
+                &Options {
+                    login: "me".into(),
+                    key_size,
+                    derivation,
+                    ..Default::default()
+                },
+            )
+            .expect("create");
+
+            let meta = oxzed::read_metadata(&path).expect("metadata");
+            let oxzed::meta::AccessKind::Password { hashfunc_code, .. } = &meta.access[0].kind
+            else {
+                panic!("password access expected");
+            };
+            assert_eq!(*hashfunc_code, Some(code));
+
+            let key = extract::unlock(&meta, None, "pass phrase é").expect("unlock");
+            assert_eq!(key.len(), key_size.bytes());
+            let mut container = oxzed::cfb::Container::open(&path).expect("container");
+            let got = extract::file_contents(&mut container, &meta, &key, &meta.entries[0])
+                .expect("content");
+            assert_eq!(got, b"content");
+            assert!(matches!(
+                extract::unlock(&meta, None, "pass phrase e"),
+                Err(oxzed::Error::WrongPassword)
+            ));
+            std::fs::remove_file(&path).ok();
+        }
+    }
+}

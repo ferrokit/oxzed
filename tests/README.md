@@ -56,12 +56,32 @@ Plaintext references, compared byte for byte by the tests:
 The file and directory names are French because they are the actual names
 stored in the fixtures; the tests compare against them.
 
+### ZED! FREE 2026.3.6
+
+Two more, produced by ZED! FREE 2026.3.6 (Rocky Linux 9 package), login
+`refuser`, same password. `tests/client_2026.rs` uses them.
+
+| file | content | what it exercises |
+|---|---|---|
+| `zed2026-small.zed` | `hello.txt` (17 B) | the PBKDF2 HMAC-SHA-512 derivation that version writes |
+| `zed2026-big.zed` | `hello.txt`, `big.bin` (3,000,000 random bytes) | a container of three 1 MiB segments: the root digest above 1 MiB |
+| `zed2026-tree.zed` | `hello.txt` and a folder of 31 files and 5 directories | the per-file seals on sizes around the 512-byte block (511, 512, 513, 1023 to 1025, 4095 to 4097), an empty file, 1 MiB, Unicode names, nested and empty directories |
+| `zed2026-two-passwords.zed` | as `zed2026-big.zed` | a second password access, `alice` / `Alice-Pw-42`, added in the client |
+| `zed2026-cert.zed` | `hello.txt` | a certificate access, `dave`, next to the password one |
+
+Plaintext references: `zed2026-plain/hello.txt` and `zed2026-plain/big.bin`.
+
 ## Regenerating them
 
-1. Build the sandbox: `tools/sandbox-setup.sh` (needs the ZED! FREE `.deb` in
-   `sandbox/`).
+1. Build the sandbox: `tools/sandbox-setup.sh` (needs the ZED! FREE `.deb` or
+   `.rpm` in `sandbox/`).
 2. Copy the plaintext files into the container, start the client, and create
    the archive through its interface, driven with `tools/zed_drive.py`
    (accessibility) and `xdotool` (toolbar). `tools/README.md` explains why both
-   are needed.
+   are needed. On 2026.3.6, `tools/zed-create.sh` does all of it:
+
+   ```sh
+   podman cp tests/fixtures/zed2026-plain/hello.txt zedrecon:/work/in/hello.txt
+   tools/zed-create.sh /work/out/zed2026-small.zed refuser 'ChangeMe!' /work/in/hello.txt
+   ```
 3. Copy the resulting `.zed` back into `tests/fixtures/`.

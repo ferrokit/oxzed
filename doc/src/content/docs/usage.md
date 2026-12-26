@@ -114,18 +114,28 @@ oxzed extract archive.zed -o out/ -l alice   # chooses the access entry
 | `-l`, `--login <LOGIN>` | access entry to use, when the archive has several |
 | `--password-stdin` | reads the password from standard input |
 | `--dry-run` | decrypts and checks everything without writing |
+| `--overwrite` | replaces files that already exist in the destination |
+| `--no-verify` | extracts a file even when its stored stream does not match its seal |
+
+Every file carries a keyed [seal](/format/integrity/#a-pair-of-seals-per-file)
+of its encrypted stream. Extraction checks it first and stops on a mismatch,
+as the official client does: it means the archive was modified after its
+creation by someone without the secret. `--no-verify` turns that into a
+warning, for recovering what can be from a damaged archive.
 
 Extraction recreates the directory hierarchy, refuses entry names that would
 write outside the target directory, and checks every decrypted file against the
-size recorded in the catalog.
+size recorded in the catalog. It stops rather than replace a file that already
+exists, unless `--overwrite` is given.
 
 ## Create
 
 :::caution[Young, not experimental any more]
 The official client accepts archives produced by `create` without reporting an
 alteration: the [integrity seal](/format/integrity/), stream included, is
-emitted by default. But AES-256 is checked by round trip only, access by RSA
-certificate is not implemented, and all of this rests on one client version.
+emitted by default. But AES-256 is checked by round trip and by reading back in
+the client only, access by RSA certificate is not implemented, and this rests
+on two versions of the free client.
 Keep another copy of anything that matters.
 :::
 
@@ -139,7 +149,18 @@ oxzed create -o archive.zed data.bin --key-size 256
 | `-o`, `--output <PATH>` | archive to produce |
 | `-l`, `--login <LOGIN>` | name of the password access entry; default `user` |
 | `--key-size <128\|256>` | AES key size; default 128 |
+| `--kdf <pkcs12-sha256\|pbkdf2-sha512>` | password derivation; the default, `pkcs12-sha256`, is what the 2025 client writes and the 2026 one still reads, `pbkdf2-sha512` is what the 2026 client writes |
+| `--template <ARCHIVE>` | copies the auxiliary property set from one of your own archives, so that all six [seal digests](/format/integrity/) are emitted rather than four; not needed for the client to accept the archive |
+| `--no-seal-stream` | omits the seal stream; the client then reports an alteration and opens the archive read-only |
 | `--password-stdin` | reads the password from standard input |
+
+Every file lands at the archive's root under its base name, so two files with
+the same name are refused. When the password is typed rather than piped, it is
+asked twice.
+
+Archives larger than 1 MiB are sealed [in 1 MiB segments](/format/integrity/),
+which reproduces what ZED! FREE 2026.3.6 writes; no 2025 client was at hand to
+check it there.
 
 The default, AES-128, is the only key size the free official client produces.
 AES-256 archives are read back correctly by that client, but no AES-256 archive
@@ -159,4 +180,7 @@ with a damaged archive:
 | `metadata stream missing: not a .zed archive ...` | an MS-CFB file that is not a `.zed` archive |
 | `unsupported value for ..., unknown format version` | a format variant this tool does not know |
 | `dangerous file name in the archive ...` | an entry name that would escape the target directory |
-| `orphan entry ...` / `cycle in the directory hierarchy` | a malformed hierarchy |
+| `orphan entry ...` / `cycle in the directory hierarchy` / `invalid entry identifier ...` | a malformed hierarchy |
+| `... already exists; use --overwrite to replace it` | extraction would replace a file |
+| `...: the stored stream does not match its seal ...` | the file's encrypted data was modified after the archive was created |
+| `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` |

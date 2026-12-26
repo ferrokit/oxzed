@@ -35,8 +35,12 @@ if [ -z "${ENGINE:-}" ]; then
   fi
 fi
 if [ -z "${ENGINE:-}" ]; then
-  if command -v docker >/dev/null 2>&1; then ENGINE=docker
+  # docker only if its daemon answers: the binary alone is often a leftover
+  # or a shim on hosts where podman is the engine actually running.
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+    ENGINE=docker
   elif command -v podman >/dev/null 2>&1; then ENGINE=podman
+  elif command -v docker >/dev/null 2>&1; then ENGINE=docker
   else
     echo "no container engine found (docker or podman). From inside a" >&2
     echo "distrobox, set ENGINE=\"distrobox-host-exec podman\"." >&2
@@ -64,7 +68,7 @@ sleep 2
 launch="exec /usr/bin/zed_free '$ARCHIVE'"
 
 "${ENGINE_CMD[@]}" exec -d "$CONTAINER" bash -c "export DISPLAY=:99 \
-    QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 \
+    QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1 LC_ALL=C.UTF-8 \
     DBUS_SESSION_BUS_ADDRESS=\$(cat /tmp/dbus.addr); \
     $launch"
 
