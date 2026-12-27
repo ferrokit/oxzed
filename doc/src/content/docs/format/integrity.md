@@ -8,8 +8,13 @@ specification, and an 8,192-byte `~zedCFSTG_PGI_SEAL_STREAM` stream. Together
 they let the client detect that an archive was modified by software other than
 itself, and, reproduced, they are what makes it accept one.
 
-Both are reproduced. An archive produced by `oxzed create` is opened by ZED!
-FREE 2025.1.14 without any alteration warning.
+Each file entry of the catalog also carries
+[two seals of its own](#a-pair-of-seals-per-file), which the client checks
+before extracting the file.
+
+All of it is reproduced. An archive produced by `oxzed create` is opened by ZED!
+FREE 2025.1.14 and 2026.3.6 without any alteration warning, and the latter
+extracts its files.
 
 ## `_seals`: a pair per object
 

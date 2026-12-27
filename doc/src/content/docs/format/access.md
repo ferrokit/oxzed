@@ -32,7 +32,8 @@ Three values are derived from the password using the method of
 | **1** | user key | 32 bytes | `pbe_salt` | `pbe_iter`: 100,000 |
 
 The hash function is given by `pkcs12_hashfunc`: **21** for SHA-1, **22** for
-SHA-256. The 2025 client uses SHA-256.
+SHA-256. The 2025 client uses SHA-256; so does `oxzed create` by default, and
+the 2026 client still reads it.
 
 :::caution[This is not PBKDF2]
 The PKCS#12 appendix B method is **incompatible** with PKCS#5 / PBKDF2, and

@@ -68,9 +68,9 @@ oxzed is free software, distributed under the **MIT** licence, **without any
 warranty**.
 
 The `create` command is young. The official client accepts the archives it
-produces without reporting an alteration, but AES-256 is checked by round trip
-only, access by RSA certificate is not implemented, and everything here is
-established against one client version. Do not use it as the only copy of any
+produces without reporting an alteration and extracts their files, but access
+by RSA certificate is not implemented, and everything here is established
+against two versions of the free client. Do not use it as the only copy of any
 data.
 
 ## Licences of the sources

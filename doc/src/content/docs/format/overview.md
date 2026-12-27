@@ -34,11 +34,13 @@ property stream.
 
 - **The metadata stream** carries three blocks: the
   [`_ctlfile`](/format/ctlfile/) (global properties and access list,
-  obfuscated), the `_catalog` (file list, in clear) and, since 2025,
+  obfuscated), the `_catalog` (file list, in clear) and, absent from the 2017
+  specification,
   [`_seals`](/format/integrity/) (integrity digests). See
   [OLEPS metadata](/format/metadata/).
-- **Each archived file** occupies its own stream, whose name derives from its
-  identifier. Directories have no stream.
+- **Each archived file** occupies its own stream, whose
+  [name derives from its identifier](/format/encryption/#stream-name-of-a-file).
+  Directories have no stream.
 - **The `Ryd...` storage** is a *second* OLEPS property set, holding the watermark
   the client shows in the background. The 2017 specification calls it optional,
   and so it proves to be: the client accepts archives without it. oxzed emits it
@@ -54,9 +56,9 @@ property stream.
 ## The key model
 
 ```
-                      password ──PKCS#12──► user key ─┐
+           password ──PKCS#12 or PBKDF2──► user key ─┐
                                                       │ AES-CBC
-  RSA certificate ──PKCS#1 v1.5────────────────────── ┤ (decrypts)
+  RSA certificate ──RSA-OAEP───────────────────────── ┤ (decrypts)
                                                       ▼
                                              ┌─ archive key ─┐
                                              │               │
@@ -71,8 +73,9 @@ property stream.
 2. This key is stored **once per access entry**, encrypted with a key specific
    to that entry. Adding a recipient means adding a copy of the archive key
    encrypted for them; the content is not re-encrypted.
-3. For a password access entry, the user key is **derived** from the password
-   using the PKCS#12 method. See [Access and keys](/format/access/).
+3. For a password access entry, the user key is **derived** from the password:
+   with the PKCS#12 method up to the 2025 client, with PBKDF2 in the 2026 one.
+   See [Access and keys](/format/access/).
 
 ## What is readable without a secret
 
@@ -94,6 +97,6 @@ the real name is encrypted.
 
 ## Limits of the free edition
 
-The publisher describes ZED! FREE as a mere reader. Build 2025.1.14 nevertheless
-creates archives, with these restrictions: AES-128 only, at most 200 files, a
-capped number of access entries. See [ZED! FREE](/client/zed-free/).
+The publisher describes ZED! FREE as a mere reader. Builds 2025.1.14 and
+2026.3.6 nevertheless create archives, with these restrictions: AES-128 only,
+at most 200 files, two access entries. See [ZED! FREE](/client/zed-free/).

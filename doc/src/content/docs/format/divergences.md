@@ -9,7 +9,8 @@ PKCS#12 derivation, STREAM and CTS modes, 512-byte chunks. All these constants
 are **unchanged** in 2025.
 
 It diverges on seven points. None was assumed: each was established against the
-official client ZED! 2025.1.14.
+official client, ZED! FREE 2025.1.14 first, then 2026.3.6. The "2025" column
+below holds for both.
 
 ## 1. IV diversified per file
 
@@ -116,9 +117,10 @@ not. [Full reference](/format/tlv/)
 
 Two points could pass for differences and are not:
 
-- **File stream names** are 30 hexadecimal characters, not 32. The
-  specification's prose omits stripping the trailing zero bytes of the
-  `file_id`, but `zedie.py` does it. The description is incomplete; the format
-  has not changed.
+- **File stream names** are 30 hexadecimal characters, not 32: the
+  specification's prose omits that only the first fifteen bytes of the
+  `file_id` are encoded. The description is incomplete; the format has not
+  changed. `zedie.py` fills the gap by stripping every trailing zero byte,
+  which is [wrong for one identifier in 256](/format/encryption/#stream-name-of-a-file).
 - **CTS as the default mode**: the specification describes both modes; the 2025
   client simply uses CTS (104) rather than STREAM (103).

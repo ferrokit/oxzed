@@ -26,13 +26,14 @@ export default defineConfig({
 		starlight({
 			title: 'oxzed',
 			description:
-				"The .zed encrypted archive format (Prim'X ZED!), as observed on the 2025 client.",
+				"Read and write .zed encrypted archives (Prim'X ZED!), and the format as the official client writes it.",
 			defaultLocale: 'root',
 			locales: {
 				root: { label: 'English', lang: 'en' },
 			},
 			sidebar: [
-				{ label: 'Installation and usage', slug: 'usage' },
+				{ label: 'Quickstart', slug: 'quickstart' },
+				{ label: 'Usage', slug: 'usage' },
 				{
 					label: 'The .zed format',
 					items: [

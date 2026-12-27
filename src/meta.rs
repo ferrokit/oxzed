@@ -115,21 +115,40 @@ pub struct Entry {
 impl Entry {
     /// Name of the MS-CFB stream holding the content.
     ///
-    /// The specification describes a byte shuffle followed by hexadecimal
-    /// encoding. It omits that trailing zero bytes are stripped before
-    /// encoding, otherwise the name would exceed the 31-character limit of
-    /// MS-CFB directory entries. `zedie.py` does apply this `rstrip`, and 2025
-    /// archives confirm it (30-character names).
+    /// The identifier's first fifteen bytes, shuffled as the specification
+    /// describes, then encoded in hexadecimal: thirty characters, one under
+    /// the 31-character limit of MS-CFB directory entries. The sixteenth
+    /// byte, zero in every archive seen, takes no part.
+    ///
+    /// The official client always keeps the fifteen bytes. `zedie.py` strips
+    /// every trailing zero byte instead, which gives the same name unless the
+    /// fifteenth byte is zero too; ZED! FREE 2026.3.6 does not find a stream
+    /// named that shorter way and hides the file. See
+    /// [`Entry::legacy_stream_name`].
     pub fn stream_name(&self) -> Option<String> {
+        self.shuffled_id()
+            .map(|id| hex::encode_upper(&id[..STREAM_NAME_BYTES]))
+    }
+
+    /// The name `zedie.py`, and early versions of oxzed, derive: every trailing
+    /// zero byte stripped. `None` when it is the same as
+    /// [`Entry::stream_name`], which is the case for 255 identifiers in 256.
+    /// Only read as a fallback, never written.
+    pub fn legacy_stream_name(&self) -> Option<String> {
+        let id = self.shuffled_id()?;
+        let end = id.iter().rposition(|&b| b != 0).map_or(0, |p| p + 1);
+        (end != STREAM_NAME_BYTES).then(|| hex::encode_upper(&id[..end]))
+    }
+
+    fn shuffled_id(&self) -> Option<[u8; 16]> {
         const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
-        if self.file_id.len() != 16 {
-            return None;
-        }
-        let shuffled: Vec<u8> = ORDER.iter().map(|&i| self.file_id[i]).collect();
-        let end = shuffled.iter().rposition(|&b| b != 0).map_or(0, |p| p + 1);
-        Some(hex::encode_upper(&shuffled[..end]))
+        let id: &[u8; 16] = self.file_id.as_slice().try_into().ok()?;
+        Some(ORDER.map(|i| id[i]))
     }
 }
+
+/// Bytes of a file identifier that name its stream.
+const STREAM_NAME_BYTES: usize = 15;
 
 /// All the metadata readable without a password.
 #[derive(Debug)]
@@ -425,7 +444,7 @@ mod tests {
     /// Vector from `zedie.py` (`test_file_id2stream_id`): the
     /// `file_id` ends with a zero byte, so the name is 30 characters long.
     #[test]
-    fn stream_name_strips_trailing_zeros() {
+    fn stream_name_matches_the_reference_vector() {
         let e = Entry {
             file_id: hex::decode("F714C09327642647991FF50D4552FB00").unwrap(),
             parent_id: vec![],
@@ -441,6 +460,38 @@ mod tests {
             e.stream_name().as_deref(),
             Some("93C014F764274726991FF50D4552FB")
         );
+    }
+
+    fn entry_with_id(id: &str) -> Entry {
+        Entry {
+            file_id: hex::decode(id).unwrap(),
+            parent_id: vec![],
+            halfanon: None,
+            filename_ciphertext: vec![],
+            size: None,
+            last_write: None,
+            is_dir: false,
+            content_seal: None,
+            stream_seal: None,
+        }
+    }
+
+    /// Observed on ZED! FREE 2026.3.6: with a zero fifteenth byte, the client
+    /// finds the stream under the thirty-character name and not under the
+    /// shorter one `zedie.py` derives.
+    #[test]
+    fn stream_name_keeps_a_zero_fifteenth_byte() {
+        let e = entry_with_id("723e381bafcaf095a794aab4ecc70000");
+        assert_eq!(
+            e.stream_name().as_deref(),
+            Some("1B383E72CAAF95F0A794AAB4ECC700")
+        );
+        assert_eq!(
+            e.legacy_stream_name().as_deref(),
+            Some("1B383E72CAAF95F0A794AAB4ECC7")
+        );
+        let usual = entry_with_id("F714C09327642647991FF50D4552FB00");
+        assert_eq!(usual.legacy_stream_name(), None);
     }
 
     #[test]

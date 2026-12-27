@@ -97,7 +97,7 @@ encrypted stream, handled by STREAM.
 The MS-CFB stream holding a file takes its name from the `file_id`:
 
 1. **reorder** the 16 bytes as `3 2 1 0 5 4 7 6 8 9 10 11 12 13 14 15`;
-2. **strip trailing zero bytes**;
+2. keep the **first fifteen**;
 3. encode in **upper-case hexadecimal**.
 
 ```
@@ -106,10 +106,30 @@ reordered    93 C0 14 F7 64 27 47 26 99 1F F5 0D 45 52 FB 00
 stream name  93C014F764274726991FF50D4552FB
 ```
 
-Step 2 is missing from the specification's prose, but present in `zedie.py`. It
-is necessary: 32 hexadecimal characters would exceed the 31-character limit of
-MS-CFB entry names. The client also sets the last byte of the `file_id` to zero,
-which gives 30-character names.
+The name is always **30 characters**, one under the 31-character limit of
+MS-CFB entry names. The sixteenth byte of a `file_id` is zero in every archive
+observed, and takes no part.
+
+:::danger[Fifteen bytes, not "trailing zeros stripped"]
+The specification's prose gives no rule; `zedie.py` strips **every** trailing
+zero byte. The two agree unless the fifteenth byte is zero as well, one
+identifier in 256, and there they do not:
+
+```
+file_id      72 3E 38 1B AF CA F0 95 A7 94 AA B4 EC C7 00 00
+client       1B383E72CAAF95F0A794AAB4ECC700      30 characters
+zedie.py     1B383E72CAAF95F0A794AAB4ECC7        28 characters
+```
+
+ZED! FREE 2026.3.6 looks for the 30-character name only. Given the shorter
+one, it opens the archive without a word and **does not show the file**.
+Established on two archives differing by that name alone: the file is listed
+and extracted under the first, absent under the second.
+
+oxzed first wrote the shorter name, so about one file in 256 of the archives
+it created was invisible to the client. It now writes thirty
+characters, and still reads the shorter name as a fallback.
+:::
 
 ## What the format does not protect
 

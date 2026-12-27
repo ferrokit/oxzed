@@ -78,15 +78,15 @@ pub enum Command {
 
     /// Creates an encrypted archive.
     ///
-    /// The official client opens the archives produced **without reporting an
-    /// alteration**: encryption reproduces its streams byte for byte, and the
-    /// integrity seals: the six digests and the seal stream whose root covers
-    /// the whole container, are the ones it would have written itself.
+    /// The official client opens the archives produced without reporting an
+    /// alteration and extracts their files: encryption reproduces its streams
+    /// byte for byte, and the integrity seals, the per-file ones included, are
+    /// the ones it would have written itself.
     ///
-    /// Not covered: AES-256 is checked by round trip only, no official client
-    /// producing it being available, and access by RSA certificate is not
-    /// implemented. Established against one client version, ZED! FREE
-    /// 2025.1.14. Keep another copy of anything that matters.
+    /// The archive gets one password access entry. Access by RSA certificate
+    /// is not implemented, and an existing archive cannot be modified.
+    /// Checked against ZED! FREE 2025.1.14 and 2026.3.6. Keep another copy of
+    /// anything that matters.
     Create {
         /// Files to put in the archive.
         #[arg(required = true)]
@@ -100,9 +100,9 @@ pub enum Command {
         #[arg(short, long, default_value = "user")]
         login: String,
 
-        /// AES key size. 256 is validated by round trip and by reading back in
-        /// the official client, but no AES-256 archive produced by an official
-        /// client could be compared.
+        /// AES key size. The official client opens and extracts both, but the
+        /// free edition only writes 128: no AES-256 archive produced by an
+        /// official client could be compared.
         #[arg(long, value_enum, default_value_t = KeySizeArg::Aes128)]
         key_size: KeySizeArg,
 

@@ -133,9 +133,9 @@ fn create(
         .with_context(|| format!("creating {}", output.display()))?;
 
     println!(
-        "Archive written: {} ({} files, {} seal pairs{})",
+        "Archive written: {} ({}, {} seal pairs{})",
         output.display(),
-        inputs.len(),
+        count(inputs.len(), "file", "files"),
         if opts.template.is_some() { 3 } else { 2 },
         if opts.seal_stream {
             ", seal stream emitted"
@@ -447,16 +447,23 @@ fn print_access(m: &Metadata) {
     }
 }
 
+/// A count with its noun, singular for one.
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// Prints the content as a tree, each directory followed by what it contains.
 ///
 /// Without a key, only the half-anonymized name the format leaves in clear is
 /// available; with one, the real name.
 fn print_entries(m: &Metadata, verbose: bool, key: Option<&[u8]>) -> Result<()> {
     let dirs = m.entries.iter().filter(|e| e.is_dir).count();
+    let files = m.entries.len() - dirs;
     println!(
-        "\nContent ({} entries: {} files, {dirs} directories)",
-        m.entries.len(),
-        m.entries.len() - dirs
+        "\nContent ({}: {}, {})",
+        count(m.entries.len(), "entry", "entries"),
+        count(files, "file", "files"),
+        count(dirs, "directory", "directories")
     );
     if key.is_none() {
         println!("  Half-anonymized names: real names require the secret (--with-names).");
