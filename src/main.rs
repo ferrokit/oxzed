@@ -38,7 +38,65 @@ macro_rules! out {
     ($($arg:tt)*) => { print_line(format_args!($($arg)*)) };
 }
 
+/// The padlock of the logo, its shackle half a cogwheel, shown above the
+/// commands when `oxzed` is run with nothing after it.
+fn banner(color: bool) -> String {
+    // Copper for the shackle, rust for the body, steel for the keyhole:
+    // the logo's own palette, in the 256-colour set.
+    let paint = |code: &str, text: &str| {
+        if color {
+            format!("\x1b[38;5;{code}m{text}\x1b[0m")
+        } else {
+            text.to_string()
+        }
+    };
+    let (copper, rust, steel) = ("130", "166", "110");
+    let version = format!("oxzed {}", env!("CARGO_PKG_VERSION"));
+    [
+        format!("     {}", paint(copper, ".-^-^-^-.")),
+        format!("    {}", paint(copper, "/ .-----. \\")),
+        format!("    {}", paint(copper, "| |     | |")),
+        format!("  {}", paint(rust, ".-'-'-----'-'-.")),
+        format!("  {}    {version}", paint(rust, "|             |")),
+        format!(
+            "  {}{}{}",
+            paint(rust, "|     "),
+            paint(steel, "(o)"),
+            paint(rust, "     |")
+        ),
+        format!(
+            "  {}{}{}",
+            paint(rust, "|      "),
+            paint(steel, "V"),
+            paint(rust, "      |")
+        ),
+        format!("  {}", paint(rust, "'-------------'")),
+    ]
+    .join("\n")
+}
+
+/// `oxzed` alone: the padlock, then the commands, as the usage error it
+/// is, on standard error and with clap's own exit status.
+fn bare_command() -> ! {
+    use clap::CommandFactory;
+    use std::io::IsTerminal;
+
+    let stderr = std::io::stderr();
+    let color = stderr.is_terminal() && std::env::var_os("NO_COLOR").is_none();
+    let help = cli::Cli::command().render_help();
+    let help = if color {
+        help.ansi().to_string()
+    } else {
+        help.to_string()
+    };
+    let _ = write!(stderr.lock(), "{}\n\n{help}", banner(color));
+    std::process::exit(2);
+}
+
 fn main() -> Result<()> {
+    if std::env::args_os().len() == 1 {
+        bare_command();
+    }
     run()?;
     if OUTPUT_FAILED.load(std::sync::atomic::Ordering::Relaxed) {
         anyhow::bail!("the command completed, but its output could not be written");

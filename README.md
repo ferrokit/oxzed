@@ -343,7 +343,7 @@ documented and **established by observation**:
 
 ## Tests
 
-119 tests, including:
+120 tests, including:
 
 - **differential** tests against four archives from the 2025 client and five
   from the 2026 one, byte for byte, including the six `_seals` digests of each,
