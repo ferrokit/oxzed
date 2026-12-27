@@ -25,10 +25,12 @@ fn valid_archive(name: &str) -> PathBuf {
         Input {
             name: "a.txt".into(),
             data: b"content a".to_vec(),
+            modified: None,
         },
         Input {
             name: "b.bin".into(),
             data: (0u8..200).collect(),
+            modified: None,
         },
     ];
     oxzed::create::create(&path, "u", PASSWORD, &inputs).expect("creation");
@@ -113,6 +115,7 @@ fn dangerous_names_are_rejected() {
     // Build an archive whose names are hostile, then check that
     // `safe_filename` rejects them all.
     let p = dir().join("hostile_names.zed");
+    let _ = std::fs::remove_file(&p);
     let hostile = [
         "../escape.txt",
         "../../etc/passwd",
@@ -127,9 +130,29 @@ fn dangerous_names_are_rejected() {
         .map(|n| Input {
             name: (*n).to_string(),
             data: b"payload".to_vec(),
+            modified: None,
         })
         .collect();
-    oxzed::create::create(&p, "u", PASSWORD, &inputs).expect("creation");
+    // `create` refuses each of them: oxzed does not store what it would
+    // not extract. Another writer can, so the archive is built unchecked.
+    for input in &inputs {
+        let alone = std::slice::from_ref(input);
+        assert!(
+            matches!(
+                oxzed::create::create(&p, "u", PASSWORD, alone),
+                Err(Error::UnusableName { .. })
+            ),
+            "create should have refused {:?}",
+            input.name
+        );
+    }
+    assert!(!p.exists(), "a refused creation writes nothing");
+    let opts = oxzed::create::Options {
+        login: "u".into(),
+        unchecked_names: true,
+        ..Default::default()
+    };
+    oxzed::create::create_full(&p, PASSWORD, &inputs, &opts).expect("creation");
 
     let meta = oxzed::read_metadata(&p).expect("metadata");
     let key = extract::unlock(&meta, None, PASSWORD).expect("unlock");
@@ -152,6 +175,7 @@ fn very_long_filename() {
     let inputs = vec![Input {
         name: name.clone(),
         data: b"ok".to_vec(),
+        modified: None,
     }];
     oxzed::create::create(&p, "u", PASSWORD, &inputs).expect("creation");
 
@@ -178,6 +202,7 @@ fn tricky_unicode_names() {
         .map(|n| Input {
             name: (*n).to_string(),
             data: n.as_bytes().to_vec(),
+            modified: None,
         })
         .collect();
     oxzed::create::create(&p, "u", PASSWORD, &inputs).expect("creation");
@@ -271,14 +296,17 @@ fn zero_size_content_and_all_zero_file() {
         Input {
             name: "empty.bin".into(),
             data: Vec::new(),
+            modified: None,
         },
         Input {
             name: "one_zero.bin".into(),
             data: vec![0],
+            modified: None,
         },
         Input {
             name: "thousand_zeros.bin".into(),
             data: vec![0; 1000],
+            modified: None,
         },
     ];
     oxzed::create::create(&p, "u", PASSWORD, &inputs).expect("creation");
@@ -467,10 +495,12 @@ fn duplicate_input_names_refused_at_creation() {
         Input {
             name: "x.txt".into(),
             data: b"one".to_vec(),
+            modified: None,
         },
         Input {
             name: "x.txt".into(),
             data: b"two".to_vec(),
+            modified: None,
         },
     ];
     assert!(matches!(
@@ -487,6 +517,7 @@ fn content_larger_than_declared_is_refused() {
     let inputs = vec![Input {
         name: "zeros.bin".into(),
         data: vec![0; 100_000],
+        modified: None,
     }];
     oxzed::create::create(&p, "u", PASSWORD, &inputs).expect("creation");
 

@@ -33,7 +33,7 @@ pub enum Command {
         with_names: bool,
 
         /// Access entry to use with --with-names.
-        #[arg(short, long)]
+        #[arg(short, long, requires = "with_names")]
         login: Option<String>,
 
         #[command(flatten)]
@@ -92,9 +92,18 @@ pub enum Command {
         #[arg(required = true)]
         files: Vec<PathBuf>,
 
-        /// Path of the archive to produce.
+        /// Path of the archive to produce. An existing file is not
+        /// replaced without --overwrite.
         #[arg(short, long)]
         output: PathBuf,
+
+        /// Replaces the output file if it exists.
+        #[arg(long)]
+        overwrite: bool,
+
+        /// Does not print the reminder to keep another copy.
+        #[arg(short, long)]
+        quiet: bool,
 
         /// Name of the access entry to create.
         #[arg(short, long, default_value = "user")]
@@ -202,6 +211,44 @@ pub enum Command {
         #[command(flatten)]
         password: PasswordSource,
     },
+
+    /// Removes an access from an existing archive.
+    ///
+    /// The access used to open the archive cannot remove itself. The archive
+    /// key does not change: the removed secret no longer opens this file, but
+    /// still opens any copy made before.
+    RmUser {
+        /// Path of the .zed archive.
+        archive: PathBuf,
+
+        /// Login of the access entry to remove.
+        login_to_remove: String,
+
+        /// Access entry to open the archive with, if several remain usable.
+        #[arg(short, long)]
+        login: Option<String>,
+
+        #[command(flatten)]
+        password: PasswordSource,
+    },
+
+    /// Changes the password of an access.
+    ///
+    /// The current password is asked first, then the new one. With
+    /// --password-stdin, they are the first and second lines of standard
+    /// input. The archive key does not change: the old password no longer
+    /// opens this file, but still opens any copy made before.
+    Passwd {
+        /// Path of the .zed archive.
+        archive: PathBuf,
+
+        /// Access entry whose password changes, if the archive has several.
+        #[arg(short, long)]
+        login: Option<String>,
+
+        #[command(flatten)]
+        password: PasswordSource,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -227,7 +274,8 @@ pub enum KeySizeArg {
 /// history.
 #[derive(Args)]
 pub struct PasswordSource {
-    /// Reads the password from standard input (first line).
+    /// Reads the password from standard input instead of prompting: one line
+    /// per password asked, in the order of the prompts.
     #[arg(long)]
     pub password_stdin: bool,
 }

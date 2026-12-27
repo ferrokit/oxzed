@@ -1,4 +1,4 @@
-//! Modifying an archive: `add`, `rm`, `add-user`.
+//! Modifying an archive: `add`, `rm`, `add-user`, `rm-user`, `passwd`.
 //!
 //! Each change must leave an archive that still opens, whose every other file
 //! reads back as before, and whose seals hold: the `_seals` pairs, the
@@ -31,6 +31,7 @@ fn input(name: &str, len: usize) -> Input {
     Input {
         name: name.into(),
         data: (0..len).map(|i| (i * 31 % 251) as u8).collect(),
+        modified: None,
     }
 }
 
@@ -307,6 +308,110 @@ fn added_user_follows_the_archive() {
     assert_sealed(&path, LOGIN, PASSWORD);
 }
 
+#[test]
+fn removed_user_no_longer_opens_the_archive() {
+    let d = dir("rm-user");
+    let (path, _) = archive(&d);
+    edit::add_password_access(&path, None, PASSWORD, "bob", "Bob's own").expect("add-user");
+    edit::add_password_access(&path, Some(LOGIN), PASSWORD, "carol", "Carol's").expect("add-user");
+    let want = contents(&path, LOGIN, PASSWORD);
+
+    // Refusals write nothing.
+    let before = std::fs::read(&path).expect("reading");
+    let err = edit::remove_access(&path, Some("bob"), "Bob's own", "bob");
+    assert!(matches!(err, Err(Error::RemovingOwnAccess(n)) if n == "bob"));
+    let err = edit::remove_access(&path, Some("bob"), "Bob's own", "nobody");
+    assert!(matches!(err, Err(Error::NoSuchUser(n)) if n == "nobody"));
+    let err = edit::remove_access(&path, Some("bob"), "wrong", "carol");
+    assert!(matches!(err, Err(Error::WrongPassword)));
+    assert_eq!(std::fs::read(&path).expect("reading"), before);
+
+    // The one in the middle goes; the two others still open it.
+    edit::remove_access(&path, Some("carol"), "Carol's", "bob").expect("rm-user");
+    let meta = oxzed::read_metadata(&path).expect("metadata");
+    let logins: Vec<&str> = meta.access.iter().map(|a| a.login.as_str()).collect();
+    assert_eq!(logins, [LOGIN, "carol"]);
+    assert!(matches!(
+        extract::unlock(&meta, Some("bob"), "Bob's own"),
+        Err(Error::NoSuchUser(_))
+    ));
+    assert_eq!(contents(&path, LOGIN, PASSWORD), want);
+    assert_eq!(contents(&path, "carol", "Carol's"), want);
+    assert_sealed(&path, "carol", "Carol's");
+
+    // A user may remove the creator; one access is left, and no login is
+    // needed any more.
+    edit::remove_access(&path, Some("carol"), "Carol's", LOGIN).expect("rm-user");
+    assert_eq!(
+        oxzed::read_metadata(&path).expect("metadata").access.len(),
+        1
+    );
+    let err = edit::remove_access(&path, None, "Carol's", "carol");
+    assert!(matches!(err, Err(Error::RemovingOwnAccess(_))));
+    assert_eq!(contents(&path, "carol", "Carol's"), want);
+    assert_sealed(&path, "carol", "Carol's");
+}
+
+#[test]
+fn changed_password_replaces_the_old_one() {
+    for derivation in [
+        oxzed::crypto::HashFunc::Sha256,
+        oxzed::crypto::HashFunc::Pbkdf2Sha512,
+    ] {
+        let d = dir(&format!("passwd-{derivation:?}"));
+        let path = d.join("a.zed");
+        let opts = oxzed::create::Options {
+            login: LOGIN.into(),
+            derivation,
+            ..Default::default()
+        };
+        let inputs = [input("a.txt", 600), input("b.bin", 3000)];
+        oxzed::create::create_full(&path, PASSWORD, &inputs, &opts).expect("creation");
+        edit::add_password_access(&path, None, PASSWORD, "bob", "Bob's own").expect("add-user");
+        let want = contents(&path, LOGIN, PASSWORD);
+        let before = oxzed::read_metadata(&path).expect("metadata");
+
+        let err = edit::change_password(&path, Some(LOGIN), "wrong", "new");
+        assert!(matches!(err, Err(Error::WrongPassword)));
+
+        edit::change_password(&path, Some(LOGIN), PASSWORD, "A new one é").expect("passwd");
+        edit::change_password(&path, Some("bob"), "Bob's own", "Bob's new").expect("passwd");
+
+        let meta = oxzed::read_metadata(&path).expect("metadata");
+        assert!(matches!(
+            extract::unlock(&meta, Some(LOGIN), PASSWORD),
+            Err(Error::WrongPassword)
+        ));
+        assert!(matches!(
+            extract::unlock(&meta, Some("bob"), "Bob's own"),
+            Err(Error::WrongPassword)
+        ));
+        assert_eq!(contents(&path, LOGIN, "A new one é"), want);
+        assert_eq!(contents(&path, "bob", "Bob's new"), want);
+        assert_sealed(&path, LOGIN, "A new one é");
+
+        // Login, rank, date and derivation of each entry are as they were.
+        assert_eq!(meta.access.len(), 2);
+        for (old, new) in before.access.iter().zip(&meta.access) {
+            assert_eq!(old.login, new.login);
+            assert_eq!(old.is_admin, new.is_admin);
+            assert_eq!(old.creation_time, new.creation_time);
+            let (
+                oxzed::meta::AccessKind::Password {
+                    hashfunc_code: a, ..
+                },
+                oxzed::meta::AccessKind::Password {
+                    hashfunc_code: b, ..
+                },
+            ) = (&old.kind, &new.kind)
+            else {
+                panic!("password access expected");
+            };
+            assert_eq!(a, b);
+        }
+    }
+}
+
 fn run(args: &[&str], stdin: &str) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_oxzed"))
         .args(args)
@@ -368,10 +473,42 @@ fn commands_add_rm_add_user() {
         String::from_utf8_lossy(&out.stderr)
     );
 
+    let two = format!("{PASSWORD}\nChanged\n");
+    let out = run(&["passwd", archive, "-l", LOGIN, "--password-stdin"], &two);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("password changed"));
+
+    let out = run(
+        &["rm-user", archive, "bob", "-l", LOGIN, "--password-stdin"],
+        &one,
+    );
+    assert!(!out.status.success(), "the old password no longer works");
+    let out = run(
+        &["rm-user", archive, LOGIN, "-l", LOGIN, "--password-stdin"],
+        "Changed\n",
+    );
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("opened the archive"));
+
     let got = contents(&path, "bob", "Bob-Secret");
     let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, ["a.txt", "c.bin", "new.txt"]);
     assert_eq!(got[2].1, b"added from the command line\n");
+
+    let out = run(
+        &["rm-user", archive, "bob", "-l", LOGIN, "--password-stdin"],
+        "Changed\n",
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(contents(&path, LOGIN, "Changed").len(), 3);
 }
 
 /// The same changes on an archive ZED! FREE 2026.3.6 wrote, with directories,
@@ -428,6 +565,16 @@ fn client_archive_survives_the_changes() {
     assert_eq!(contents(&path, "bob", "Bob-Secret-77"), want);
     assert_eq!(aux(&path), aux_before);
     assert_sealed(&path, login, password);
+
+    // The creator's password changes, then the added user removes the
+    // creator: the archive is bob's alone.
+    edit::change_password(&path, Some(login), password, "Changed-2026").expect("passwd");
+    assert_eq!(contents(&path, login, "Changed-2026"), want);
+    assert_sealed(&path, login, "Changed-2026");
+    edit::remove_access(&path, Some("bob"), "Bob-Secret-77", login).expect("rm-user");
+    assert_eq!(contents(&path, "bob", "Bob-Secret-77"), want);
+    assert_eq!(aux(&path), aux_before);
+    assert_sealed(&path, "bob", "Bob-Secret-77");
 
     // Directories are still there, empty ones included.
     let meta = oxzed::read_metadata(&path).expect("metadata");

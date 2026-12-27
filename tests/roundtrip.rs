@@ -118,10 +118,12 @@ fn created_archive_reads_back_fully() {
         oxzed::create::Input {
             name: "a.txt".into(),
             data: b"first file\n".to_vec(),
+            modified: None,
         },
         oxzed::create::Input {
             name: "b.bin".into(),
             data: (0u8..=255).cycle().take(5000).collect(),
+            modified: None,
         },
     ];
     oxzed::create::create(&path, "me", "Password!", &inputs).expect("creation");
@@ -311,6 +313,7 @@ fn every_derivation_and_key_size_round_trips() {
                 &[Input {
                     name: "a.txt".into(),
                     data: b"content".to_vec(),
+                    modified: None,
                 }],
                 &Options {
                     login: "me".into(),

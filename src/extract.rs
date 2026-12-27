@@ -76,7 +76,10 @@ pub fn unlock(meta: &Metadata, login: Option<&str>, password: &str) -> Result<Ar
     Ok(Zeroizing::new(strip_pkcs7(padded)?))
 }
 
-fn pick_access<'a>(meta: &'a Metadata, login: Option<&str>) -> Result<&'a Access> {
+/// The access entry a secret will be tried against: the one named, or the
+/// only password one. Needs no secret, so a caller can refuse a missing or
+/// ambiguous login before asking for a password.
+pub fn pick_access<'a>(meta: &'a Metadata, login: Option<&str>) -> Result<&'a Access> {
     match login {
         Some(l) => meta
             .access
@@ -187,23 +190,33 @@ pub fn safe_filename(meta: &Metadata, key: &[u8], entry: &Entry) -> Result<Strin
         })
     };
 
+    match name_defect(&name) {
+        Some(reason) => reject(reason),
+        None => Ok(name),
+    }
+}
+
+/// Why a name cannot be written to disk as a single path component, if it
+/// cannot. `create` and `add` refuse the same names, so that oxzed never
+/// stores a file it would then refuse to extract.
+pub fn name_defect(name: &str) -> Option<&'static str> {
     if name.is_empty() {
-        return reject("empty name");
+        return Some("empty name");
     }
     if name.contains('/') || name.contains('\\') {
-        return reject("contains a path separator");
+        return Some("contains a path separator");
     }
     if name == "." || name == ".." {
-        return reject("refers to the parent or current directory");
+        return Some("refers to the parent or current directory");
     }
     if name.chars().any(char::is_control) {
-        return reject("contains a control character");
+        return Some("contains a control character");
     }
     // `C:stuff` would be interpreted as an absolute path on Windows.
     if name.len() >= 2 && name.as_bytes()[1] == b':' {
-        return reject("looks like a Windows absolute path");
+        return Some("looks like a Windows absolute path");
     }
-    Ok(name)
+    None
 }
 
 /// Decrypts and decompresses a file's content.

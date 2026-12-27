@@ -39,6 +39,8 @@ fn main() -> Result<()> {
         cli::Command::Create {
             files,
             output,
+            overwrite,
+            quiet,
             login,
             key_size,
             kdf,
@@ -57,6 +59,8 @@ fn main() -> Result<()> {
             create(
                 &files,
                 &output,
+                overwrite,
+                quiet,
                 &login,
                 size,
                 derivation,
@@ -83,6 +87,17 @@ fn main() -> Result<()> {
             login,
             password,
         } => add_user(&archive, &new_login, login.as_deref(), &password),
+        cli::Command::RmUser {
+            archive,
+            login_to_remove,
+            login,
+            password,
+        } => rm_user(&archive, &login_to_remove, login.as_deref(), &password),
+        cli::Command::Passwd {
+            archive,
+            login,
+            password,
+        } => passwd(&archive, login.as_deref(), &password),
     }
 }
 
@@ -90,6 +105,8 @@ fn main() -> Result<()> {
 fn create(
     files: &[PathBuf],
     output: &Path,
+    overwrite: bool,
+    quiet: bool,
     login: &str,
     key_size: oxzed::create::KeySize,
     derivation: oxzed::crypto::HashFunc,
@@ -97,17 +114,27 @@ fn create(
     seal_stream: bool,
     password_src: &cli::PasswordSource,
 ) -> Result<()> {
+    // Checked before anything is asked or read: `-o` given a file that
+    // matters, one of the inputs included, must not cost that file.
+    if !overwrite && output.symlink_metadata().is_ok() {
+        anyhow::bail!(
+            "{} already exists; use --overwrite to replace it",
+            output.display()
+        );
+    }
     if !seal_stream {
         eprintln!(
             "WARNING: --no-seal-stream produces an archive the official client reports as\n\
              altered and opens read-only."
         );
     }
-    eprintln!(
-        "WARNING: `create` is young. Encryption, integrity seals and the seal stream are\n\
-         verified against the official ZED! client, which accepts these archives without\n\
-         a warning, but keep another copy of anything that matters."
-    );
+    if !quiet {
+        eprintln!(
+            "WARNING: `create` is young. Encryption, integrity seals and the seal stream are\n\
+             verified against the official ZED! client, which accepts these archives without\n\
+             a warning, but keep another copy of anything that matters."
+        );
+    }
 
     let inputs = read_inputs(files)?;
 
@@ -137,6 +164,7 @@ fn create(
         derivation,
         template,
         seal_stream,
+        unchecked_names: false,
     };
     oxzed::create::create_full(output, &password, &inputs, &opts)
         .with_context(|| format!("creating {}", output.display()))?;
@@ -164,8 +192,25 @@ fn read_inputs(files: &[PathBuf]) -> Result<Vec<oxzed::create::Input>> {
             .and_then(|n| n.to_str())
             .ok_or_else(|| anyhow::anyhow!("unreadable file name: {}", path.display()))?
             .to_string();
+        if path.is_dir() {
+            anyhow::bail!(
+                "{} is a directory: give the files themselves, directories are not added",
+                path.display()
+            );
+        }
         let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        inputs.push(oxzed::create::Input { name, data });
+        // The file's own date, as the client records it.
+        let modified = fs::metadata(path).and_then(|m| m.modified()).ok().map(|t| {
+            match t.duration_since(std::time::UNIX_EPOCH) {
+                Ok(d) => d.as_secs() as i64,
+                Err(e) => -(e.duration().as_secs() as i64),
+            }
+        });
+        inputs.push(oxzed::create::Input {
+            name,
+            data,
+            modified,
+        });
     }
     Ok(inputs)
 }
@@ -176,6 +221,14 @@ fn add(
     login: Option<&str>,
     password_src: &cli::PasswordSource,
 ) -> Result<()> {
+    check_access(archive, login)?;
+    let same = |p: &PathBuf| match (fs::canonicalize(p), fs::canonicalize(archive)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if files.iter().any(same) {
+        anyhow::bail!("{} cannot be added to itself", archive.display());
+    }
     let inputs = read_inputs(files)?;
     let password = read_password(password_src)?;
     oxzed::edit::add_files(archive, login, &password, &inputs)
@@ -201,6 +254,7 @@ fn rm(
     login: Option<&str>,
     password_src: &cli::PasswordSource,
 ) -> Result<()> {
+    check_access(archive, login)?;
     let password = read_password(password_src)?;
     let removed = oxzed::edit::remove_files(archive, login, &password, names)
         .with_context(|| format!("removing from {}", archive.display()))?;
@@ -221,17 +275,12 @@ fn add_user(
     login: Option<&str>,
     password_src: &cli::PasswordSource,
 ) -> Result<()> {
+    check_access(archive, login)?;
     let password = read_password_as(password_src, "Password of the archive: ")?;
-    let new_password = read_password_as(
+    let new_password = read_confirmed_password(
         password_src,
         &format!("New password for {}: ", printable(new_login)),
     )?;
-    if !password_src.password_stdin {
-        let again = read_password_as(password_src, "Confirm new password: ")?;
-        if *again != *new_password {
-            anyhow::bail!("the two passwords differ; nothing was written");
-        }
-    }
     oxzed::edit::add_password_access(archive, login, &password, new_login, &new_password)
         .with_context(|| format!("adding an access to {}", archive.display()))?;
     println!(
@@ -239,6 +288,65 @@ fn add_user(
         archive.display(),
         printable(new_login)
     );
+    Ok(())
+}
+
+/// Refuses, before any password is asked, an archive that cannot be read or
+/// a login that is missing, unknown or ambiguous.
+fn check_access(archive: &Path, login: Option<&str>) -> Result<()> {
+    let meta =
+        oxzed::read_metadata(archive).with_context(|| format!("reading {}", archive.display()))?;
+    oxzed::extract::pick_access(&meta, login)?;
+    Ok(())
+}
+
+/// An empty password protects nothing, and is what a broken pipeline feeds
+/// `--password-stdin`: it is never set.
+fn refuse_empty(password: &str) -> Result<()> {
+    if password.is_empty() {
+        anyhow::bail!("an empty password is refused; nothing was written");
+    }
+    Ok(())
+}
+
+/// Asks for a new password, twice when it is typed.
+fn read_confirmed_password(src: &cli::PasswordSource, prompt: &str) -> Result<Zeroizing<String>> {
+    let new_password = read_password_as(src, prompt)?;
+    refuse_empty(&new_password)?;
+    if !src.password_stdin {
+        let again = read_password_as(src, "Confirm new password: ")?;
+        if *again != *new_password {
+            anyhow::bail!("the two passwords differ; nothing was written");
+        }
+    }
+    Ok(new_password)
+}
+
+fn rm_user(
+    archive: &Path,
+    doomed: &str,
+    login: Option<&str>,
+    password_src: &cli::PasswordSource,
+) -> Result<()> {
+    check_access(archive, login)?;
+    let password = read_password(password_src)?;
+    oxzed::edit::remove_access(archive, login, &password, doomed)
+        .with_context(|| format!("removing an access from {}", archive.display()))?;
+    println!(
+        "Archive updated: {} (access {} removed)",
+        archive.display(),
+        printable(doomed)
+    );
+    Ok(())
+}
+
+fn passwd(archive: &Path, login: Option<&str>, password_src: &cli::PasswordSource) -> Result<()> {
+    check_access(archive, login)?;
+    let password = read_password_as(password_src, "Current password: ")?;
+    let new_password = read_confirmed_password(password_src, "New password: ")?;
+    oxzed::edit::change_password(archive, login, &password, &new_password)
+        .with_context(|| format!("changing a password of {}", archive.display()))?;
+    println!("Archive updated: {} (password changed)", archive.display());
     Ok(())
 }
 
@@ -251,14 +359,19 @@ fn read_password_as(src: &cli::PasswordSource, prompt: &str) -> Result<Zeroizing
     if src.password_stdin {
         // The line is wiped as well as the trimmed copy made from it.
         let mut s = Zeroizing::new(String::new());
-        std::io::stdin()
+        let read = std::io::stdin()
             .read_line(&mut s)
             .context("reading the password from standard input")?;
+        // End of input is not an empty password: a command that was meant
+        // to supply one and printed nothing must not pass for it.
+        if read == 0 {
+            anyhow::bail!("no password on standard input: one line is expected per password");
+        }
         Ok(Zeroizing::new(s.trim_end_matches(['\n', '\r']).to_string()))
     } else {
         rpassword::prompt_password(prompt)
             .map(Zeroizing::new)
-            .context("reading the password")
+            .context("reading the password at the terminal (without one, use --password-stdin)")
     }
 }
 
@@ -268,10 +381,9 @@ fn read_password_as(src: &cli::PasswordSource, prompt: &str) -> Result<Zeroizing
 /// nobody can open, and there is no way back from that.
 fn read_new_password(src: &cli::PasswordSource) -> Result<Zeroizing<String>> {
     let password = read_password(src)?;
+    refuse_empty(&password)?;
     if !src.password_stdin {
-        let again = rpassword::prompt_password("Confirm password: ")
-            .map(Zeroizing::new)
-            .context("reading the password")?;
+        let again = read_password_as(src, "Confirm password: ")?;
         if *again != *password {
             anyhow::bail!("the two passwords differ; nothing was written");
         }
@@ -302,11 +414,24 @@ fn extract(
     use oxzed::seals::Verdict;
 
     let meta = oxzed::read_metadata(path).with_context(|| format!("reading {}", path.display()))?;
+    oxzed::extract::pick_access(&meta, login)?;
 
     let password = read_password(password_src)?;
     let key = oxzed::extract::unlock(&meta, login, &password)?;
     // Absent from archives that predate the seals: nothing to check then.
     let seal_key = oxzed::seals::archive_seal_key(path, &key)?;
+
+    // The container as a whole, as the client checks it when it opens one.
+    // A mismatch does not say which file changed, if any: it is reported,
+    // and each file's own seal decides below whether that file is extracted.
+    if let Some(seal_key) = &seal_key {
+        for defect in oxzed::seals::container_defects(path, seal_key)? {
+            eprintln!(
+                "warning: {defect}: the archive was modified after it was last sealed; \
+                 the official client would open it read-only"
+            );
+        }
+    }
 
     let mut container = oxzed::cfb::Container::open(path)?;
 
@@ -317,6 +442,7 @@ fn extract(
     // with the same name in the same directory would otherwise overwrite one
     // another, and only the last would survive.
     let mut claimed: HashSet<PathBuf> = HashSet::new();
+    let mut plan = Vec::new();
     for entry in meta.hierarchy_order()? {
         // `safe_filename` rejects names that would allow writing outside the
         // destination directory; the check lives in the library so that every
@@ -336,11 +462,33 @@ fn extract(
         if !claimed.insert(dest.clone()) {
             return Err(oxzed::Error::DuplicateName(name).into());
         }
-
         if entry.is_dir {
             paths.insert(entry.file_id.clone(), dest.clone());
+        }
+        plan.push((entry, name, dest));
+    }
+
+    // Every destination is looked at before the first file is written, so
+    // that a conflict does not leave half of the archive on disk.
+    if !overwrite && !dry_run {
+        for (entry, _, dest) in &plan {
+            if !entry.is_dir && dest.symlink_metadata().is_ok() {
+                anyhow::bail!(
+                    "{} already exists; use --overwrite to replace it (nothing was written)",
+                    dest.display()
+                );
+            }
+        }
+    }
+    if !dry_run {
+        fs::create_dir_all(out_dir).with_context(|| format!("creating {}", out_dir.display()))?;
+    }
+
+    for (entry, name, dest) in plan {
+        if entry.is_dir {
             if !dry_run {
-                fs::create_dir_all(&dest)?;
+                fs::create_dir_all(&dest)
+                    .with_context(|| format!("creating {}", dest.display()))?;
             }
             println!("  dir    {}", dest.display());
             continue;
@@ -403,7 +551,7 @@ fn extract(
 
         if !dry_run {
             if let Some(p) = dest.parent() {
-                fs::create_dir_all(p)?;
+                fs::create_dir_all(p).with_context(|| format!("creating {}", p.display()))?;
             }
             // `create_new` refuses an existing file atomically, and does not
             // follow a symbolic link planted at the destination.
@@ -426,6 +574,12 @@ fn extract(
             })?;
             file.write_all(&data)
                 .with_context(|| format!("writing {}", dest.display()))?;
+            // The date the archive recorded for the file, as the client
+            // restores it. Failing to set it is not failing to extract.
+            if let Some(t) = entry.last_write.and_then(|t| u64::try_from(t).ok()) {
+                let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t);
+                let _ = file.set_modified(when);
+            }
         }
         println!("  file   {} ({} bytes)", dest.display(), data.len());
     }
@@ -448,6 +602,7 @@ fn list(
     // Real names are encrypted with the archive key: without the secret, only
     // the half-anonymized name the format leaves in clear is available.
     let key = if with_names {
+        oxzed::extract::pick_access(&meta, login)?;
         let password = read_password(password_src)?;
         Some(oxzed::extract::unlock(&meta, login, &password)?)
     } else {
@@ -636,10 +791,9 @@ fn print_level(
     Ok(())
 }
 
-/// Reports any OLEPS property absent from the 2017 specification.
+/// Reports any OLEPS property oxzed does not know.
 ///
-/// 2025 archives add one (`_seals`); keeping quiet about it would suggest that
-/// the format is fully covered.
+/// Keeping quiet about one would suggest that the archive is fully read.
 fn warn_unknown_properties(m: &Metadata) {
     let unknown: Vec<&str> = m
         .property_names
@@ -650,7 +804,7 @@ fn warn_unknown_properties(m: &Metadata) {
     let unknown: Vec<String> = unknown.into_iter().map(printable).collect();
     if !unknown.is_empty() {
         println!(
-            "\nNote: properties not documented by the 2017 specification: {}",
+            "\nNote: this archive holds metadata oxzed does not know: {}",
             unknown.join(", ")
         );
     }
