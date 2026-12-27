@@ -14,11 +14,11 @@ case-sensitive, visible to anyone who holds the file.
 
 ## Installation
 
-oxzed is built from source with Cargo. It needs a stable Rust toolchain,
-installed with [rustup](https://rustup.rs); it is developed and tested with
-Rust 1.98. Building needs a C linker (`gcc` or `clang`) and, for `--git`,
+oxzed is built from source with Cargo. It needs Rust 1.98 or later,
+installed with [rustup](https://rustup.rs). Building needs a C linker (`gcc` or `clang`) and, for `--git`,
 `git`. Once built, oxzed has no system dependency and needs no network access.
-It is developed and tested on Linux; no binary is published.
+It is developed and tested on Linux only; no binary is published and other
+platforms are untested.
 
 ```sh
 cargo install --git https://github.com/AYDEV-FR/oxzed --locked
@@ -60,7 +60,7 @@ oxzed <COMMAND>
 | what | supported |
 |---|---|
 | password access, written by ZED! FREE 2025.1.14 or 2026.3.6 | read and written |
-| archives with several password accesses | read, with `--login` |
+| archives with several password accesses | read and written: `add-user` adds one, `--login` chooses one |
 | AES-128 and AES-256 | read and written |
 | access by RSA certificate | listed, not usable to open the archive |
 | adding and removing files in an existing archive | yes, on archives of oxzed and of the client |
@@ -99,6 +99,10 @@ exit status is `0` on success, `1` when the command failed, `2` when the
 command line itself is wrong (that one is printed as `error:`, with the
 usage). Any other error is printed as `Error:`, often followed by
 `Caused by:` and the reason; the reasons are listed [below](#errors).
+
+Run alone, `oxzed` prints a padlock, its version and the list of commands on
+standard error, and exits with status `2`. `oxzed --help` prints that list on
+standard output and exits with `0`; `-h` gives a shorter text than `--help`.
 
 Output cut short by its reader, as in `oxzed list archive.zed | head`, is not
 an error: the command carries on and what it was doing is completed.
@@ -171,7 +175,8 @@ oxzed extract archive.zed -o out/ -l alice   # chooses the access entry
 
 Every file carries a keyed [seal](/format/integrity/#a-pair-of-seals-per-file)
 of its encrypted stream. Extraction checks it first and stops on a mismatch,
-as the official client does: it means the archive was modified after its
+as the official client does, and then extracts nothing, the intact files
+included: it means the archive was modified after its
 creation by someone without the secret. `--no-verify` turns that into a
 warning; what was damaged may then fail to decrypt or decompress all the same.
 

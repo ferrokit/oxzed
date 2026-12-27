@@ -26,7 +26,7 @@ software this project interoperates with.
 
 ## How the information was obtained
 
-The documentation rests on three kinds of sources:
+The documentation rests on these sources:
 
 1. the **publicly available specification** of the format written by Sylvain
    Beucler in 2017;
@@ -35,7 +35,7 @@ The documentation rests on three kinds of sources:
 3. **black-box observation** of the free client's behaviour during normal use:
    installing and running it, feeding it archives, and reading the messages it
    displays, on screen, or through the desktop's standard accessibility
-   interface.
+   interface;
 
 See [Validation method](/client/method/) for how each finding was established.
 

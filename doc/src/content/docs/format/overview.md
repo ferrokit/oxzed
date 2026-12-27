@@ -50,7 +50,7 @@ property stream.
 - **The `~zedCFSTG_PGI_SEAL_STREAM` stream** is absent from the 2017
   specification, and it is the one piece that matters when writing: its root
   digest covers the **whole container**, so without it the client reports an
-  alteration and opens the archive read-only. oxzed emits it by default. See
+  alteration and opens the archive read-only. oxzed always writes it. See
   [Integrity seals](/format/integrity/).
 
 ## The key model
