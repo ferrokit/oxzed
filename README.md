@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="doc/src/assets/oxzed-logo.svg" alt="oxzed" width="378">
+</p>
+
 # oxzed
 
 A Rust tool to read and write `.zed` encrypted archives

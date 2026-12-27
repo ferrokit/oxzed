@@ -25,6 +25,8 @@ export default defineConfig({
 	integrations: [
 		starlight({
 			title: 'oxzed',
+			// The mark is the name: the padlock stands for the o.
+			logo: { src: './src/assets/oxzed-logo.svg', alt: 'oxzed', replacesTitle: true },
 			description:
 				"Read and write .zed encrypted archives (Prim'X ZED!), and the format as the official client writes it.",
 			defaultLocale: 'root',
