@@ -81,7 +81,6 @@ fn run() -> Result<()> {
             key_size,
             kdf,
             template,
-            no_seal_stream,
             password,
         } => {
             let derivation = match kdf {
@@ -101,7 +100,6 @@ fn run() -> Result<()> {
                 size,
                 derivation,
                 template.as_deref(),
-                !no_seal_stream,
                 &password,
             )
         }
@@ -147,7 +145,6 @@ fn create(
     key_size: oxzed::create::KeySize,
     derivation: oxzed::crypto::HashFunc,
     template: Option<&Path>,
-    seal_stream: bool,
     password_src: &cli::PasswordSource,
 ) -> Result<()> {
     // Checked before anything is asked or read: `-o` given a file that
@@ -166,12 +163,6 @@ fn create(
         anyhow::bail!(
             "{} already exists; use --overwrite to replace it",
             output.display()
-        );
-    }
-    if !seal_stream {
-        eprintln!(
-            "WARNING: --no-seal-stream produces an archive the official client reports as\n\
-             altered and opens read-only."
         );
     }
     if !quiet {
@@ -209,22 +200,17 @@ fn create(
         key_size,
         derivation,
         template,
-        seal_stream,
+        seal_stream: true,
         unchecked_names: false,
     };
     oxzed::create::create_full(output, &password, &inputs, &opts)
         .with_context(|| format!("creating {}", output.display()))?;
 
     out!(
-        "Archive written: {} ({}, {} seal pairs{})",
+        "Archive written: {} ({}, {} seal pairs, seal stream emitted)",
         output.display(),
         count(inputs.len(), "file", "files"),
-        if opts.template.is_some() { 3 } else { 2 },
-        if opts.seal_stream {
-            ", seal stream emitted"
-        } else {
-            ""
-        }
+        if opts.template.is_some() { 3 } else { 2 }
     );
     Ok(())
 }
@@ -321,8 +307,9 @@ fn add_user(
     login: Option<&str>,
     password_src: &cli::PasswordSource,
 ) -> Result<()> {
-    check_access(archive, login)?;
+    let meta = check_access(archive, login)?;
     let password = read_password_as(password_src, "Password of the archive: ")?;
+    check_password(&meta, login, &password)?;
     let new_password = read_confirmed_password(
         password_src,
         &format!("New password for {}: ", printable(new_login)),
@@ -339,10 +326,18 @@ fn add_user(
 
 /// Refuses, before any password is asked, an archive that cannot be read or
 /// a login that is missing, unknown or ambiguous.
-fn check_access(archive: &Path, login: Option<&str>) -> Result<()> {
+fn check_access(archive: &Path, login: Option<&str>) -> Result<oxzed::meta::Metadata> {
     let meta =
         oxzed::read_metadata(archive).with_context(|| format!("reading {}", archive.display()))?;
     oxzed::extract::pick_access(&meta, login)?;
+    Ok(meta)
+}
+
+/// Refuses a wrong password as soon as it is given, before a new one is
+/// asked: nobody should choose and confirm a password to learn that the
+/// first one was mistyped.
+fn check_password(meta: &oxzed::meta::Metadata, login: Option<&str>, password: &str) -> Result<()> {
+    oxzed::extract::unlock(meta, login, password)?;
     Ok(())
 }
 
@@ -387,8 +382,9 @@ fn rm_user(
 }
 
 fn passwd(archive: &Path, login: Option<&str>, password_src: &cli::PasswordSource) -> Result<()> {
-    check_access(archive, login)?;
+    let meta = check_access(archive, login)?;
     let password = read_password_as(password_src, "Current password: ")?;
+    check_password(&meta, login, &password)?;
     let new_password = read_confirmed_password(password_src, "New password: ")?;
     oxzed::edit::change_password(archive, login, &password, &new_password)
         .with_context(|| format!("changing a password of {}", archive.display()))?;

@@ -210,7 +210,7 @@ accessibility and reads its verdict rather than relying on a screenshot:
 | archive | verdict |
 |---|---|
 | produced by the client, untouched, renamed (control) | **accepted silently** |
-| `create --no-seal-stream`, four seal digests, no stream | alteration warning |
+| written without the seal stream, four seal digests | alteration warning |
 | `create`, four digests and the stream | **accepted silently** |
 | `create --template`, six digests and the stream | **accepted silently**, twice |
 | rebuilt, every blob verbatim, seals valid, root not recomputed | alteration warning |

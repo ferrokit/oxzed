@@ -137,16 +137,6 @@ pub enum Command {
         #[arg(long, value_name = "ARCHIVE")]
         template: Option<PathBuf>,
 
-        /// Omit the integrity seal stream.
-        ///
-        /// The seal is emitted by default: its root digest covers the finished
-        /// container: an HMAC-SHA-256 under the archive's secondary key over
-        /// the whole file, the stream's own payload masked, and without it the
-        /// official client reports an alteration and opens the archive
-        /// read-only. This flag exists to reproduce that older behaviour.
-        #[arg(long)]
-        no_seal_stream: bool,
-
         #[command(flatten)]
         password: PasswordSource,
     },

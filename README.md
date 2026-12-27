@@ -182,8 +182,8 @@ writes and what 2026.3.6 still reads. `--kdf pbkdf2-sha512` writes what
 
 The integrity seal, including the stream whose digest covers the whole
 container, is emitted by default: that is what makes the client accept the
-archive without reporting an alteration. `--no-seal-stream` reproduces the
-older behaviour, which the client flags and opens read-only.
+archive without reporting an alteration. It is always written: an archive
+without it is flagged by the client and opened read-only.
 
 ### Modify
 
@@ -339,7 +339,7 @@ documented and **established by observation**:
 
 ## Tests
 
-118 tests, including:
+119 tests, including:
 
 - **differential** tests against four archives from the 2025 client and five
   from the 2026 one, byte for byte, including the six `_seals` digests of each,

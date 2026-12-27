@@ -337,6 +337,9 @@ pub struct Options {
     ///
     /// On by default: without it the official client reports an alteration and
     /// opens the archive read-only, which defeats the point of writing one.
+    /// Nothing in the command line turns it off: it exists for the tests that
+    /// compare both behaviours.
+    #[doc(hidden)]
     pub seal_stream: bool,
     /// Store names [`extract::safe_filename`](crate::extract::safe_filename)
     /// refuses, such as `../x`. Off by default, and nothing in the command
