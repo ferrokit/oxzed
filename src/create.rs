@@ -77,7 +77,7 @@ fn fill(buf: &mut [u8]) -> Result<()> {
 }
 
 /// Encodes a TLV field.
-fn tlv(tag: Tag, value: &[u8]) -> Vec<u8> {
+pub(crate) fn tlv(tag: Tag, value: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(8 + value.len());
     out.extend_from_slice(&tag.0);
     out.extend_from_slice(&(value.len() as u32).to_be_bytes());
@@ -95,7 +95,7 @@ fn filetime(unix: i64) -> [u8; 8] {
     (((unix + EPOCH_DELTA) as u64) * 10_000_000).to_le_bytes()
 }
 
-fn now_unix() -> i64 {
+pub(crate) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
@@ -132,6 +132,22 @@ pub fn build_password_access_with(
     password: &str,
     archive_key: &[u8],
     created_at: i64,
+) -> Result<Vec<u8>> {
+    build_password_access_as(derivation, login, password, archive_key, created_at, true)
+}
+
+/// Same, choosing whether the access administers the archive.
+///
+/// The access an archive is created with carries `priv1` = 1 and `00830200`
+/// = 2. A user the client adds afterwards carries neither field, as observed
+/// on an archive ZED! FREE 2026.3.6 gave a second password access.
+pub fn build_password_access_as(
+    derivation: HashFunc,
+    login: &str,
+    password: &str,
+    archive_key: &[u8],
+    created_at: i64,
+    admin: bool,
 ) -> Result<Vec<u8>> {
     let (field_75, hashfunc_code): (u32, u32) = match derivation {
         HashFunc::Sha256 => (12, 22),
@@ -182,8 +198,10 @@ pub fn build_password_access_with(
             &md5::Md5::digest(utf16(login)),
         ));
     }
-    access.extend(tlv(Tag::new([0x80, 0x7e, 0x01, 0x00]), &[1])); // priv1: admin
-    access.extend(tlv(Tag::new([0x00, 0x83, 0x02, 0x00]), &2u32.to_be_bytes()));
+    if admin {
+        access.extend(tlv(Tag::new([0x80, 0x7e, 0x01, 0x00]), &[1])); // priv1: admin
+        access.extend(tlv(Tag::new([0x00, 0x83, 0x02, 0x00]), &2u32.to_be_bytes()));
+    }
     access.extend(tlv(
         Tag::new([0x80, 0x74, 0x05, 0x00]),
         &files_key_ciphertext,
@@ -502,75 +520,18 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
     let mut streams: Vec<(String, Vec<u8>)> = Vec::new();
 
     for input in inputs {
-        let mut file_id = [0u8; 16];
-        fill(&mut file_id)?;
-        // The last byte is zero, as in every archive of the client: only the
-        // first fifteen name the stream, thirty hexadecimal characters, under
-        // the 31-character limit of MS-CFB directory entries.
-        file_id[15] = 0;
-
-        let mut iv = files_iv;
-        for (b, k) in iv.iter_mut().zip(file_id) {
-            *b ^= k;
-        }
-
-        let name_ct = MODE.encrypt(&archive_key, &iv, &utf16(&input.name))?;
-
-        let mut e = Vec::new();
-        e.extend(tlv(Tag::new([0x80, 0x30, 0x05, 0x00]), &file_id));
-        e.extend(tlv(Tag::new([0x00, 0x37, 0x05, 0x00]), &[0u8; 16]));
-        e.extend(tlv(
-            Tag::new([0x80, 0x31, 0x04, 0x00]),
-            &utf16(&halfanon(input, inputs)),
-        ));
-        e.extend(tlv(
-            Tag::new([0x80, 0x33, 0x05, 0x00]),
-            &(input.data.len() as u64).to_le_bytes(),
-        ));
-        e.extend(tlv(Tag::new([0x80, 0x34, 0x05, 0x00]), &filetime(now)));
-        e.extend(tlv(Tag::new([0x80, 0x35, 0x05, 0x00]), &filetime(now)));
-        e.extend(tlv(Tag::new([0x80, 0x36, 0x05, 0x00]), &filetime(now)));
-        e.extend(tlv(Tag::new([0x00, 0x38, 0x05, 0x00]), &name_ct));
-        e.extend(tlv(Tag::new([0x00, 0x39, 0x05, 0x00]), &[0]));
-        // zlib, then encryption in 512-byte chunks.
-        let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        enc.write_all(&input.data)?;
-        let compressed = enc.finish()?;
-
-        let mut out = Vec::with_capacity(compressed.len());
-        for (n, chunk) in compressed.chunks(crypto::stream::CHUNK).enumerate() {
-            let civ = crypto::stream::chunk_iv(&archive_key, &iv, n as u64)?;
-            out.extend(MODE.encrypt(&archive_key, &civ, chunk)?);
-        }
-
-        // The entry's two seals: one over the content, one over the stream as
-        // stored. The client checks the second before extracting a file, and
-        // refuses with "corrupted encrypted container" when it does not match.
-        e.extend(tlv(
-            crate::seals::T_CONTENT_SEAL,
-            &crate::seals::file_seal(&seal_key, &file_id, &input.data),
-        ));
-        e.extend(tlv(
-            crate::seals::T_STREAM_SEAL,
-            &crate::seals::file_seal(&seal_key, &file_id, &out),
-        ));
-        catalog.extend(tlv(T_FILEPROPS, &e));
-
-        let entry = crate::meta::Entry {
-            file_id: file_id.to_vec(),
-            parent_id: vec![0; 16],
-            halfanon: None,
-            filename_ciphertext: Vec::new(),
-            size: None,
-            last_write: None,
-            is_dir: false,
-            content_seal: None,
-            stream_seal: None,
-        };
-        let sname = entry
-            .stream_name()
-            .ok_or_else(|| Error::MalformedTlv("invalid file_id".into()))?;
-        streams.push((sname, out));
+        let file = new_file(
+            MODE,
+            &archive_key,
+            &seal_key,
+            &files_iv,
+            &input.name,
+            &halfanon(input, inputs),
+            &input.data,
+            now,
+        )?;
+        catalog.extend(file.entry);
+        streams.push((file.stream_name, file.stream));
     }
 
     let ctl_blob = crate::meta::obfuscate_ctlfile(&ctlfile)?;
@@ -604,6 +565,100 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
         crate::seals::finalize_container(path, &seal_key)?;
     }
     Ok(())
+}
+
+/// A file ready to be put in an archive: its catalog entry and its stream.
+pub(crate) struct NewFile {
+    /// The `fileprops` field, tag and length included.
+    pub entry: Vec<u8>,
+    pub stream_name: String,
+    /// The content, compressed then encrypted.
+    pub stream: Vec<u8>,
+}
+
+/// Builds the catalog entry and the stream of one file at the archive's root.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn new_file(
+    mode: EncryptionMode,
+    archive_key: &[u8],
+    seal_key: &[u8],
+    files_iv: &[u8; 16],
+    name: &str,
+    halfanon: &str,
+    data: &[u8],
+    now: i64,
+) -> Result<NewFile> {
+    let mut file_id = [0u8; 16];
+    fill(&mut file_id)?;
+    // The last byte is zero, as in every archive of the client: only the
+    // first fifteen name the stream, thirty hexadecimal characters, under
+    // the 31-character limit of MS-CFB directory entries.
+    file_id[15] = 0;
+
+    let mut iv = *files_iv;
+    for (b, k) in iv.iter_mut().zip(file_id) {
+        *b ^= k;
+    }
+
+    let name_ct = mode.encrypt(archive_key, &iv, &utf16(name))?;
+
+    let mut e = Vec::new();
+    e.extend(tlv(Tag::new([0x80, 0x30, 0x05, 0x00]), &file_id));
+    e.extend(tlv(Tag::new([0x00, 0x37, 0x05, 0x00]), &[0u8; 16]));
+    e.extend(tlv(Tag::new([0x80, 0x31, 0x04, 0x00]), &utf16(halfanon)));
+    e.extend(tlv(
+        Tag::new([0x80, 0x33, 0x05, 0x00]),
+        &(data.len() as u64).to_le_bytes(),
+    ));
+    e.extend(tlv(Tag::new([0x80, 0x34, 0x05, 0x00]), &filetime(now)));
+    e.extend(tlv(Tag::new([0x80, 0x35, 0x05, 0x00]), &filetime(now)));
+    e.extend(tlv(Tag::new([0x80, 0x36, 0x05, 0x00]), &filetime(now)));
+    e.extend(tlv(Tag::new([0x00, 0x38, 0x05, 0x00]), &name_ct));
+    e.extend(tlv(Tag::new([0x00, 0x39, 0x05, 0x00]), &[0]));
+
+    // zlib, then encryption in 512-byte chunks.
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    enc.write_all(data)?;
+    let compressed = enc.finish()?;
+
+    let mut stream = Vec::with_capacity(compressed.len());
+    for (n, chunk) in compressed.chunks(crypto::stream::CHUNK).enumerate() {
+        let civ = crypto::stream::chunk_iv(archive_key, &iv, n as u64)?;
+        stream.extend(mode.encrypt(archive_key, &civ, chunk)?);
+    }
+
+    // The entry's two seals: one over the content, one over the stream as
+    // stored. The client checks the second before extracting a file, and
+    // refuses with "corrupted encrypted container" when it does not match.
+    e.extend(tlv(
+        crate::seals::T_CONTENT_SEAL,
+        &crate::seals::file_seal(seal_key, &file_id, data),
+    ));
+    e.extend(tlv(
+        crate::seals::T_STREAM_SEAL,
+        &crate::seals::file_seal(seal_key, &file_id, &stream),
+    ));
+
+    let entry = crate::meta::Entry {
+        file_id: file_id.to_vec(),
+        parent_id: vec![0; 16],
+        halfanon: None,
+        filename_ciphertext: Vec::new(),
+        size: None,
+        last_write: None,
+        is_dir: false,
+        content_seal: None,
+        stream_seal: None,
+    };
+    let stream_name = entry
+        .stream_name()
+        .ok_or_else(|| Error::MalformedTlv("invalid file_id".into()))?;
+
+    Ok(NewFile {
+        entry: tlv(T_FILEPROPS, &e),
+        stream_name,
+        stream,
+    })
 }
 
 /// Half-anonymized name: `File<n>.<ext>`, numbered per extension, as the

@@ -16,6 +16,10 @@ cargo install --git https://github.com/AYDEV-FR/oxzed --locked
 oxzed create -o secret.zed -l alice report.pdf   # asks for alice's password, twice
 oxzed list secret.zed --with-names               # accounts and file names
 oxzed extract secret.zed -o out/                 # decrypts into out/
+
+oxzed add-user secret.zed bob                    # a second account, with its own password
+oxzed add secret.zed notes.txt -l alice          # adds a file
+oxzed rm secret.zed report.pdf -l alice          # removes a file
 ```
 
 `secret.zed` opens in ZED! and ZED! FREE with the login `alice` and that
@@ -45,9 +49,11 @@ The full notice is in the documentation: [`doc/src/content/docs/legal.md`](doc/s
 | `list --with-names` | ✅ real names (requires the secret) |
 | `extract` | ✅ **byte for byte identical** to the original plaintext |
 | `create` | ✅ archives the official client opens **without a warning** and extracts |
-| several password accesses | ✅ read with `--login`; `create` writes one |
+| `add`, `rm` | ✅ add and remove files in an existing archive, oxzed's or the client's; the client opens the result **without a warning** |
+| `add-user` | ✅ adds a password access; the added user opens the archive in the client |
+| several password accesses | ✅ read with `--login` |
 | access by RSA certificate | ❌ listed, not usable to open the archive |
-| modifying an existing archive | ❌ an archive is written once |
+| removing an access, changing a password, creating directories | ❌ |
 
 Validated against the official client in two versions, **ZED! FREE 2025.1.14**
 and **ZED! FREE 2026.3.6**:
@@ -68,6 +74,10 @@ and **ZED! FREE 2026.3.6**:
 - every file's stream is named with the **thirty characters** the client looks
   for. Stripping trailing zero bytes, as the 2017 extractor does, gives a
   shorter name for one identifier in 256, and the client then hides the file;
+- oxzed **modifies** existing archives: after `add`, `rm` or `add-user`, on an
+  archive the 2026 client created or one oxzed created, that client opens the
+  result without a warning and extracts it byte for byte, under the added
+  access too, and with three accesses where its own free edition writes two;
 - the 2026 client can then **edit** such an archive, add a file, add a user,
   delete, rename, and oxzed reads the result back under either access;
 - the derivation of the `_seals` integrity digests is **identified and
@@ -144,6 +154,9 @@ oxzed <COMMAND>
   list     Shows an archive's metadata, without a password
   extract  Decrypts an archive into a directory
   create   Creates an encrypted archive
+  add      Adds files to an existing archive
+  rm       Removes files from an existing archive
+  add-user Adds a password access to an existing archive
 ```
 
 `oxzed <command> --help` describes every option.
@@ -241,6 +254,24 @@ container, is emitted by default: that is what makes the client accept the
 archive without reporting an alteration. `--no-seal-stream` reproduces the
 older behaviour, which the client flags and opens read-only.
 
+### Modify
+
+```sh
+oxzed add archive.zed notes.txt photo.jpg     # adds files at the root
+oxzed rm archive.zed notes.txt folder/old.txt # removes files, named by their path in the archive
+oxzed add-user archive.zed bob                # adds a password access
+```
+
+All three take the archive's password, and `--login` when it has several
+accesses. `add` refuses a name already used at the root rather than replace
+the file; `rm` does not remove directories; `add-user` asks for the archive's
+password, then twice for the new one.
+
+The archive is never patched in place: the new container is written beside
+the original, sealed, reopened and checked, then put in its place, so a
+failure leaves the original untouched. The other accesses and the client's
+watermark are carried over byte for byte.
+
 `list --with-names` on the `test4.zed` fixture (nested directories):
 
 ```
@@ -300,7 +331,7 @@ documented and **established by observation**:
 
 ## Tests
 
-97 tests, including:
+106 tests, including:
 
 - **differential** tests against four archives from the 2025 client and five
   from the 2026 one, byte for byte, including the six `_seals` digests of each,
@@ -314,6 +345,10 @@ documented and **established by observation**:
 - **hostile inputs**: archives truncated and corrupted at many offsets, path
   traversal names, tricky Unicode, cyclic or orphan hierarchies, a directory
   that is its own child, absurd counts, content larger than declared;
+- **modifications** (`tests/edit.rs`): after `add`, `rm` and `add-user`,
+  every other file reads back as before and every seal holds, on oxzed's
+  archives and on a copy of one the 2026 client wrote; a refused change
+  leaves the archive byte for byte as it was;
 - **the binary itself** (`tests/cli.rs`): listing a hostile archive, refusing
   to overwrite, refusing duplicate names, refusing a file whose stream was
   modified after creation.

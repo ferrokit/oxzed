@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Install oxzed with Cargo, encrypt a file into a .zed container, and decrypt it again.
+description: Install oxzed with Cargo, encrypt a file into a .zed container, add an account and a file, and decrypt it again.
 ---
 
 Five minutes from nothing to an encrypted container the official ZED! client
@@ -100,13 +100,54 @@ has several accounts, say which one is yours:
 oxzed extract received.zed -o out/ -l alice
 ```
 
+## 5. Add an account
+
+To let a second person open the container with a password of their own:
+
+```sh
+oxzed add-user secret.zed bob
+```
+
+oxzed asks for the container's current password, then for bob's, twice:
+
+```
+Password of the archive:
+New password for bob:
+Confirm new password:
+Archive updated: secret.zed (access bob added)
+```
+
+The container now has two accounts, so the next commands say which one is
+used, with `-l`.
+
+## 6. Add a file, remove a file
+
+```sh
+oxzed add secret.zed notes.txt -l alice
+oxzed rm secret.zed report.pdf -l alice
+```
+
+```
+  added  notes.txt (6 bytes)
+Archive updated: secret.zed (1 file added)
+
+  removed  report.pdf
+Archive updated: secret.zed (1 file removed)
+```
+
+Both work on a container created by ZED! as well, and ZED! opens the result
+without a warning. `rm` names a file as `list --with-names` shows it, folder
+included: `folder/notes.txt`.
+
 ## Good to know
 
 - The password is always typed at the prompt, never given on the command
   line.
 - A wrong password is answered with `wrong password`, and nothing is written.
-- `extract` never replaces a file that already exists in the destination.
-- A container is written once: to add a file or a second account, create it
-  again with oxzed, or open it in ZED!.
+- `extract` never replaces a file that already exists in the destination, and
+  `add` never replaces a file that already exists in the container.
+- `add`, `rm` and `add-user` write the new container beside the original,
+  check it, then put it in its place: if anything fails, the original is
+  untouched.
 
 Next: [every command and option](/usage/).

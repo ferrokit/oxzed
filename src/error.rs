@@ -80,6 +80,22 @@ pub enum Error {
     #[error("two entries are named {0:?} in the same directory")]
     DuplicateName(String),
 
+    #[error("no file named {0:?} in this archive")]
+    NoSuchFile(String),
+
+    #[error("{0:?} is a directory; only files can be removed")]
+    IsDirectory(String),
+
+    #[error("an access entry named {0:?} already exists in this archive")]
+    UserExists(String),
+
+    /// The archive cannot be modified without losing or breaking something.
+    #[error("this archive cannot be modified: {0}")]
+    NotEditable(String),
+
+    #[error("the modified archive failed its own check ({0}); the original is untouched")]
+    EditCheck(String),
+
     #[error("zlib decompression: {0}")]
     Decompression(String),
 }

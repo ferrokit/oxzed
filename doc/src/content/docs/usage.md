@@ -40,6 +40,9 @@ oxzed <COMMAND>
   list     Shows an archive's metadata, without a password
   extract  Decrypts an archive into a directory
   create   Creates an encrypted archive
+  add      Adds files to an existing archive
+  rm       Removes files from an existing archive
+  add-user Adds a password access to an existing archive
 ```
 
 | what | supported |
@@ -48,8 +51,9 @@ oxzed <COMMAND>
 | archives with several password accesses | read, with `--login` |
 | AES-128 and AES-256 | read and written |
 | access by RSA certificate | listed, not usable to open the archive |
-| adding a file or an access to an existing archive | no: an archive is written once |
-| directories | read; `create` puts every file at the root |
+| adding and removing files in an existing archive | yes, on archives of oxzed and of the client |
+| adding a password access to an existing archive | yes; removing one, or changing a password, no |
+| directories | read; `create` and `add` put every file at the root, and `rm` does not remove a directory |
 
 `oxzed <command> --help` describes every option.
 
@@ -184,6 +188,56 @@ That client opens AES-256 archives written by oxzed and extracts their files,
 but no AES-256 archive produced by an official client has been available for
 comparison.
 
+## Modify an archive
+
+Three commands change an archive that exists, whether oxzed or the official
+client created it. Each takes the archive's password, and `--login` when it
+has several accesses.
+
+```sh
+oxzed add archive.zed notes.txt photo.jpg     # adds files at the root
+oxzed rm archive.zed notes.txt folder/old.txt # removes files
+oxzed add-user archive.zed bob                # adds a password access
+```
+
+| command | option | effect |
+|---|---|---|
+| all three | `-l`, `--login <LOGIN>` | access entry to open the archive with, when it has several |
+| all three | `--password-stdin` | reads the password from standard input |
+
+- **`add`** puts each file at the archive's root under its base name. A name
+  already used there is refused: nothing is replaced. To replace a file,
+  `rm` it first.
+- **`rm`** names each file by its path inside the archive, as
+  `list --with-names` shows it. Directories are not removed. If one name
+  matches nothing, nothing is removed.
+- **`add-user`** asks for the archive's password, then for the new one, twice.
+  With `--password-stdin` they are the first and second lines of standard
+  input. The new access opens the same files; nothing is re-encrypted. It is
+  an ordinary user, not an administrator, as the users the client adds, and it
+  uses the password derivation of the access that opened the archive.
+
+The archive is never patched in place. oxzed writes the new container beside
+the original, recomputes its [seals](/format/integrity/), reopens it and
+checks that every file still reads and every seal holds, and only then puts
+it in the original's place. A failure at any step leaves the original
+untouched.
+
+Everything oxzed does not change is carried over byte for byte: the other
+accesses, RSA ones included, and the client's watermark. A removed file's
+encrypted data does not stay behind in the container.
+
+:::note[Checked against the client]
+ZED! FREE 2026.3.6 opens the result without an alteration warning and
+extracts it byte for byte, after each of the three commands on an archive it
+created itself, and after all three on an archive oxzed created; the added
+user opens it there too. Not checked on 2025.1.14.
+:::
+
+The free edition of the client refuses to add a third access or a 201st
+file. oxzed has no such limit, and that client opens an archive with three
+accesses that oxzed wrote.
+
 ## Errors
 
 Each failure has its own message, so that a wrong password is never confused
@@ -202,4 +256,9 @@ with a damaged archive:
 | `... already exists; use --overwrite to replace it` | extraction would replace a file |
 | `...: the stored stream does not match its seal ...` | the file's encrypted data was modified after the archive was created |
 | `unsupported access method: this access entry uses an RSA key ...` | `--login` names a certificate access; use a password access of the same archive |
-| `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` |
+| `no file named "..." in this archive` | `rm` was given a path the archive does not hold |
+| `"..." is a directory; only files can be removed` | `rm` was given a directory |
+| `an access entry named "..." already exists in this archive` | `add-user` was given a login already in use |
+| `this archive cannot be modified: ...` | it lacks the seals or the key needed to seal a change, or holds metadata oxzed would lose |
+| `the modified archive failed its own check (...)` | the rewritten archive did not read back correctly; the original is untouched |
+| `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` or `add` |

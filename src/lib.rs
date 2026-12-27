@@ -5,6 +5,7 @@
 pub mod cfb;
 pub mod create;
 pub mod crypto;
+pub mod edit;
 pub mod error;
 pub mod extract;
 pub mod meta;

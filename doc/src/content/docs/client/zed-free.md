@@ -28,8 +28,8 @@ According to the messages displayed by the client itself:
 | **two access entries** per container | "*Maximum access number reached*", on adding a third in 2026.3.6 |
 
 These limit what the free client **writes**, not what it reads: it opens an
-AES-256 archive, and it lists and extracts an archive of 250 files created by
-oxzed.
+AES-256 archive, it lists and extracts an archive of 250 files created by
+oxzed, and it opens an archive with three accesses, under the third.
 
 An access entry is a password or an RSA certificate. The client refuses a
 certificate that is its own authority ("*Certificate is an Authority

@@ -65,6 +65,24 @@ fn main() -> Result<()> {
                 &password,
             )
         }
+        cli::Command::Add {
+            archive,
+            files,
+            login,
+            password,
+        } => add(&archive, &files, login.as_deref(), &password),
+        cli::Command::Rm {
+            archive,
+            names,
+            login,
+            password,
+        } => rm(&archive, &names, login.as_deref(), &password),
+        cli::Command::AddUser {
+            archive,
+            new_login,
+            login,
+            password,
+        } => add_user(&archive, &new_login, login.as_deref(), &password),
     }
 }
 
@@ -91,16 +109,7 @@ fn create(
          a warning, but keep another copy of anything that matters."
     );
 
-    let mut inputs = Vec::with_capacity(files.len());
-    for path in files {
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .ok_or_else(|| anyhow::anyhow!("unreadable file name: {}", path.display()))?
-            .to_string();
-        let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-        inputs.push(oxzed::create::Input { name, data });
-    }
+    let inputs = read_inputs(files)?;
 
     let template = match template {
         None => None,
@@ -146,7 +155,99 @@ fn create(
     Ok(())
 }
 
+/// Reads the files given on the command line, each under its base name.
+fn read_inputs(files: &[PathBuf]) -> Result<Vec<oxzed::create::Input>> {
+    let mut inputs = Vec::with_capacity(files.len());
+    for path in files {
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(|| anyhow::anyhow!("unreadable file name: {}", path.display()))?
+            .to_string();
+        let data = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+        inputs.push(oxzed::create::Input { name, data });
+    }
+    Ok(inputs)
+}
+
+fn add(
+    archive: &Path,
+    files: &[PathBuf],
+    login: Option<&str>,
+    password_src: &cli::PasswordSource,
+) -> Result<()> {
+    let inputs = read_inputs(files)?;
+    let password = read_password(password_src)?;
+    oxzed::edit::add_files(archive, login, &password, &inputs)
+        .with_context(|| format!("adding to {}", archive.display()))?;
+    for input in &inputs {
+        println!(
+            "  added  {} ({} bytes)",
+            printable(&input.name),
+            input.data.len()
+        );
+    }
+    println!(
+        "Archive updated: {} ({} added)",
+        archive.display(),
+        count(inputs.len(), "file", "files")
+    );
+    Ok(())
+}
+
+fn rm(
+    archive: &Path,
+    names: &[String],
+    login: Option<&str>,
+    password_src: &cli::PasswordSource,
+) -> Result<()> {
+    let password = read_password(password_src)?;
+    let removed = oxzed::edit::remove_files(archive, login, &password, names)
+        .with_context(|| format!("removing from {}", archive.display()))?;
+    for name in &removed {
+        println!("  removed  {}", printable(name));
+    }
+    println!(
+        "Archive updated: {} ({} removed)",
+        archive.display(),
+        count(removed.len(), "file", "files")
+    );
+    Ok(())
+}
+
+fn add_user(
+    archive: &Path,
+    new_login: &str,
+    login: Option<&str>,
+    password_src: &cli::PasswordSource,
+) -> Result<()> {
+    let password = read_password_as(password_src, "Password of the archive: ")?;
+    let new_password = read_password_as(
+        password_src,
+        &format!("New password for {}: ", printable(new_login)),
+    )?;
+    if !password_src.password_stdin {
+        let again = read_password_as(password_src, "Confirm new password: ")?;
+        if *again != *new_password {
+            anyhow::bail!("the two passwords differ; nothing was written");
+        }
+    }
+    oxzed::edit::add_password_access(archive, login, &password, new_login, &new_password)
+        .with_context(|| format!("adding an access to {}", archive.display()))?;
+    println!(
+        "Archive updated: {} (access {} added)",
+        archive.display(),
+        printable(new_login)
+    );
+    Ok(())
+}
+
 fn read_password(src: &cli::PasswordSource) -> Result<Zeroizing<String>> {
+    read_password_as(src, "Password: ")
+}
+
+/// Reads one password: the next line of standard input, or a prompt.
+fn read_password_as(src: &cli::PasswordSource, prompt: &str) -> Result<Zeroizing<String>> {
     if src.password_stdin {
         // The line is wiped as well as the trimmed copy made from it.
         let mut s = Zeroizing::new(String::new());
@@ -155,7 +256,7 @@ fn read_password(src: &cli::PasswordSource) -> Result<Zeroizing<String>> {
             .context("reading the password from standard input")?;
         Ok(Zeroizing::new(s.trim_end_matches(['\n', '\r']).to_string()))
     } else {
-        rpassword::prompt_password("Password: ")
+        rpassword::prompt_password(prompt)
             .map(Zeroizing::new)
             .context("reading the password")
     }

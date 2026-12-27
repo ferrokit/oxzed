@@ -56,6 +56,16 @@ impl Container {
             .collect()
     }
 
+    /// Every storage and stream below the root, parents before children:
+    /// its full path, and whether it is a stream.
+    pub fn tree(&self) -> Vec<(String, bool)> {
+        self.inner
+            .walk()
+            .filter(|e| !e.is_root())
+            .map(|e| (e.path().to_string_lossy().to_string(), e.is_stream()))
+            .collect()
+    }
+
     /// Names of all streams in the container, with their sizes.
     pub fn stream_names(&self) -> Vec<(String, u64)> {
         self.inner

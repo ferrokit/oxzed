@@ -100,6 +100,18 @@ impl Tlv {
         Ok(Tlv { fields })
     }
 
+    /// Encodes the fields back, in order. The inverse of [`Tlv::parse`], up
+    /// to the zero padding some structures end with, which is not kept.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        for f in &self.fields {
+            out.extend_from_slice(&f.tag.0);
+            out.extend_from_slice(&(f.value.len() as u32).to_be_bytes());
+            out.extend_from_slice(&f.value);
+        }
+        out
+    }
+
     /// First value with this type, if any.
     pub fn get(&self, tag: Tag) -> Option<&[u8]> {
         self.fields

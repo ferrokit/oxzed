@@ -1,0 +1,533 @@
+//! Modifying an existing archive: adding files, removing files, adding a
+//! password access.
+//!
+//! The archive is never patched in place. Every stream is read, the change is
+//! applied to the metadata, and a **new container** is written next to the
+//! original, sealed, read back and checked, then renamed over it. A failure
+//! at any step leaves the original as it was.
+//!
+//! What a change touches:
+//!
+//! | change | `_catalog` | `_ctlfile` | file streams |
+//! |---|---|---|---|
+//! | add a file | one entry more | untouched | one more |
+//! | remove a file | one entry less | untouched | one less |
+//! | add an access | untouched | one `passworduser` more | untouched |
+//!
+//! The `_seals` pair of whichever object changed is recomputed, and so is the
+//! seal stream's root digest, which covers the whole file. Everything else is
+//! carried over byte for byte: the other accesses, the auxiliary property set
+//! with the client's watermark and its seal pair, the seal stream and its
+//! date, any stream this code does not know.
+//!
+//! An untouched `_ctlfile` keeps its obfuscation envelope, hence its seal:
+//! re-obfuscating draws a fresh IV, which is only done when an access is
+//! added.
+//!
+//! Requires the archive's secondary key, so an archive without the
+//! `801c0600` block, the 2017 layout, is refused.
+
+use std::collections::HashSet;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use zeroize::Zeroizing;
+
+use crate::cfb::{Container, METADATA_STREAM};
+use crate::create::{Input, SEAL_STREAM};
+use crate::crypto::HashFunc;
+use crate::error::{Error, Result};
+use crate::extract;
+use crate::meta::{AccessKind, Entry, Metadata, T_ACCESSLIST, T_FILEPROPS};
+use crate::seals::Verdict;
+use crate::tlv::{Tag, Tlv};
+
+const T_FILE_ID: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
+
+/// An archive read whole and unlocked, ready to be changed and written back.
+struct Opened {
+    meta: Metadata,
+    key: extract::ArchiveKey,
+    /// Login of the access that opened the archive: the one named, or the
+    /// only password one. Reopening names it, since a change may add another.
+    used_login: String,
+    seal_key: Zeroizing<Vec<u8>>,
+    /// The `_ctlfile` as stored, obfuscation envelope included.
+    ctl_blob: Vec<u8>,
+    catalog: Vec<u8>,
+    seals: Vec<u8>,
+    /// Every storage (`None`) and stream (`Some`) of the container except
+    /// the metadata stream, by full path, parents first.
+    nodes: Vec<(String, Option<Vec<u8>>)>,
+}
+
+fn metadata_path() -> String {
+    format!("/{METADATA_STREAM}")
+}
+
+fn seal_stream_path() -> String {
+    format!("/{SEAL_STREAM}")
+}
+
+impl Opened {
+    fn read(path: &Path, login: Option<&str>, password: &str) -> Result<Self> {
+        let meta = crate::read_metadata(path)?;
+        let key = extract::unlock(&meta, login, password)?;
+        let used_login = meta
+            .access
+            .iter()
+            .find(|a| match login {
+                Some(l) => a.login == l,
+                None => matches!(a.kind, AccessKind::Password { .. }),
+            })
+            .map(|a| a.login.clone())
+            .ok_or(Error::MissingField("accesslist"))?;
+
+        let mut container = Container::open(path)?;
+        let props = crate::oleps::parse(&container.metadata_stream()?)?;
+
+        // The metadata stream is rebuilt with the three properties this code
+        // knows. Anything else would be dropped, so it is refused instead.
+        if let Some(unknown) = props
+            .names()
+            .into_iter()
+            .find(|n| !matches!(*n, "_ctlfile" | "_catalog" | "_seals"))
+        {
+            return Err(Error::NotEditable(format!(
+                "its metadata hold a property oxzed does not know, {unknown:?}"
+            )));
+        }
+        if !props.contains("_seals") {
+            return Err(Error::NotEditable(
+                "it has no integrity seals, the layout of the 2017 format".into(),
+            ));
+        }
+
+        let ctl_blob = props.get("_ctlfile")?.to_vec();
+        let catalog = props.get("_catalog")?.to_vec();
+        let seals = props.get("_seals")?.to_vec();
+        let ctl_plain = crate::meta::deobfuscate_ctlfile(&ctl_blob)?;
+        let seal_key = crate::seals::seal_key(&ctl_plain, &key).map_err(|e| match e {
+            Error::MissingField(_) => {
+                Error::NotEditable("it has no secondary key to seal the change with".into())
+            }
+            other => other,
+        })?;
+
+        let mut nodes = Vec::new();
+        for (node, is_stream) in container.tree() {
+            if node == metadata_path() {
+                continue;
+            }
+            let data = if is_stream {
+                Some(
+                    container
+                        .read_stream(&node)?
+                        .ok_or_else(|| Error::MissingStream(node.clone()))?,
+                )
+            } else {
+                None
+            };
+            nodes.push((node, data));
+        }
+
+        Ok(Opened {
+            meta,
+            key,
+            used_login,
+            seal_key,
+            ctl_blob,
+            catalog,
+            seals,
+            nodes,
+        })
+    }
+
+    /// Writes the archive to `path`, sealed.
+    fn write(&self, path: &Path) -> Result<()> {
+        let seals =
+            crate::seals::reseal(&self.seals, &self.seal_key, &self.ctl_blob, &self.catalog)?;
+        let metadata = crate::oleps::build_with_seals(&self.ctl_blob, &self.catalog, Some(&seals))?;
+
+        let mut comp = cfb::create(path)?;
+        comp.create_stream(METADATA_STREAM)?.write_all(&metadata)?;
+        for (node, data) in &self.nodes {
+            match data {
+                None => comp.create_storage_all(node)?,
+                Some(data) => comp.create_stream(node)?.write_all(data)?,
+            }
+        }
+        comp.flush()?;
+        drop(comp);
+
+        // The root digest covers the finished file. The seal stream itself is
+        // carried over as it was, date included: only its digest changes.
+        if self.nodes.iter().any(|(n, _)| *n == seal_stream_path()) {
+            crate::seals::finalize_container(path, &self.seal_key)?;
+        }
+        Ok(())
+    }
+
+    fn remove_stream(&mut self, entry: &Entry) {
+        let names: Vec<String> = [entry.stream_name(), entry.legacy_stream_name()]
+            .into_iter()
+            .flatten()
+            .map(|n| format!("/{n}"))
+            .collect();
+        self.nodes.retain(|(n, _)| !names.contains(n));
+    }
+}
+
+/// Where the new archive is written before it replaces the original.
+fn temporary(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".oxzed-{}.tmp", std::process::id()));
+    path.with_file_name(name)
+}
+
+/// Writes the changed archive beside the original, checks it, and puts it in
+/// the original's place.
+///
+/// `check` runs on the new file, opened from scratch with the same secret,
+/// before anything is replaced.
+fn commit(
+    path: &Path,
+    opened: &Opened,
+    password: &str,
+    check: impl FnOnce(&Path, &Metadata, &[u8]) -> Result<()>,
+) -> Result<()> {
+    let tmp = temporary(path);
+    let result = (|| {
+        opened.write(&tmp)?;
+        verify(&tmp, &opened.used_login, password, check)?;
+        if let Ok(original) = std::fs::metadata(path) {
+            std::fs::set_permissions(&tmp, original.permissions())?;
+        }
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Reopens a written archive and checks what a reader will check: the secret
+/// still opens it, the seals hold, every file has its stream and its seal.
+fn verify(
+    path: &Path,
+    login: &str,
+    password: &str,
+    check: impl FnOnce(&Path, &Metadata, &[u8]) -> Result<()>,
+) -> Result<()> {
+    let failed = |what: String| Error::EditCheck(what);
+
+    let meta = crate::read_metadata(path)?;
+    let key = extract::unlock(&meta, Some(login), password)?;
+    meta.hierarchy_order()?;
+
+    let mut container = Container::open(path)?;
+    let props = crate::oleps::parse(&container.metadata_stream()?)?;
+    let ctl_blob = props.get("_ctlfile")?;
+    let seal_key = crate::seals::seal_key(&crate::meta::deobfuscate_ctlfile(ctl_blob)?, &key)?;
+
+    let verdicts = crate::seals::verify(
+        props.get("_seals")?,
+        &seal_key,
+        ctl_blob,
+        props.get("_catalog")?,
+        None,
+    )?;
+    for (object, verdict) in verdicts {
+        if verdict == Verdict::Altered {
+            return Err(failed(format!("the seal of {object} does not match")));
+        }
+    }
+
+    for entry in meta.entries.iter().filter(|e| !e.is_dir) {
+        let stream = extract::file_stream(&mut container, entry)?;
+        let verdict = crate::seals::check_file_seal(
+            &seal_key,
+            &entry.file_id,
+            entry.stream_seal.as_deref(),
+            &stream,
+        );
+        if verdict != Verdict::Valid {
+            return Err(failed(format!(
+                "the stream seal of entry {} does not match",
+                hex::encode(&entry.file_id)
+            )));
+        }
+    }
+
+    let file = std::fs::read(path)?;
+    if let Ok(at) = crate::seals::find_payload(&file) {
+        let stored = container
+            .read_stream(SEAL_STREAM)?
+            .and_then(|s| crate::seals::stream_root(&s));
+        let computed = crate::seals::root_digest(&file, at, &seal_key)?;
+        if stored.as_deref() != Some(computed.as_slice()) {
+            return Err(failed("the root digest does not match".into()));
+        }
+    }
+
+    check(path, &meta, &key)
+}
+
+fn is_root(id: &[u8]) -> bool {
+    id.is_empty() || id.iter().all(|&b| b == 0)
+}
+
+/// Real names of the entries at the archive's root.
+fn root_names(meta: &Metadata, key: &[u8]) -> Result<HashSet<String>> {
+    meta.entries
+        .iter()
+        .filter(|e| is_root(&e.parent_id))
+        .map(|e| extract::filename(meta, key, e))
+        .collect()
+}
+
+fn extension(name: &str) -> &str {
+    name.rsplit_once('.').map_or("", |(_, e)| e)
+}
+
+/// The next free half-anonymized name for this extension: `File<n>.<ext>`
+/// with `n` one above the highest the catalog already uses, so that a name
+/// freed by a removal is not handed out twice.
+fn next_halfanon(taken: &[String], name: &str) -> String {
+    let ext = extension(name);
+    let highest = taken
+        .iter()
+        .filter(|t| extension(t) == ext)
+        .filter_map(|t| {
+            let stem = t.rsplit_once('.').map_or(t.as_str(), |(s, _)| s);
+            let stem = if ext.is_empty() { t.as_str() } else { stem };
+            stem.strip_prefix("File")?.parse::<u64>().ok()
+        })
+        .max()
+        .unwrap_or(0);
+    if ext.is_empty() {
+        format!("File{}", highest + 1)
+    } else {
+        format!("File{}.{ext}", highest + 1)
+    }
+}
+
+/// Adds files at the root of an existing archive.
+///
+/// A name already used at the root is refused, among the inputs as well as
+/// against the archive: nothing is replaced.
+pub fn add_files(path: &Path, login: Option<&str>, password: &str, inputs: &[Input]) -> Result<()> {
+    let mut opened = Opened::read(path, login, password)?;
+
+    let mode = opened.meta.global.mode.ok_or(Error::UnsupportedValue {
+        field: "encryption_mode",
+        value: opened.meta.global.mode_code,
+    })?;
+    let files_iv = extract::files_iv(&opened.meta)?;
+
+    let mut names = root_names(&opened.meta, &opened.key)?;
+    let mut halfanons: Vec<String> = opened
+        .meta
+        .entries
+        .iter()
+        .filter_map(|e| e.halfanon.clone())
+        .collect();
+    let now = crate::create::now_unix();
+
+    let mut catalog = Tlv::parse(&opened.catalog)?.encode();
+    for input in inputs {
+        if !names.insert(input.name.clone()) {
+            return Err(Error::DuplicateName(input.name.clone()));
+        }
+        let halfanon = next_halfanon(&halfanons, &input.name);
+        let file = crate::create::new_file(
+            mode,
+            &opened.key,
+            &opened.seal_key,
+            &files_iv,
+            &input.name,
+            &halfanon,
+            &input.data,
+            now,
+        )?;
+        halfanons.push(halfanon);
+        catalog.extend(file.entry);
+        opened
+            .nodes
+            .push((format!("/{}", file.stream_name), Some(file.stream)));
+    }
+    opened.catalog = catalog;
+
+    commit(path, &opened, password, |new, meta, key| {
+        let mut container = Container::open(new)?;
+        for input in inputs {
+            let entry = meta
+                .entries
+                .iter()
+                .filter(|e| is_root(&e.parent_id) && !e.is_dir)
+                .find(|e| extract::filename(meta, key, e).ok().as_deref() == Some(&input.name))
+                .ok_or_else(|| Error::EditCheck(format!("{:?} is missing", input.name)))?;
+            if extract::file_contents(&mut container, meta, key, entry)? != input.data {
+                return Err(Error::EditCheck(format!(
+                    "{:?} does not read back as it was given",
+                    input.name
+                )));
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Full path of every entry, directories included, with `/` as separator.
+fn entry_paths<'a>(meta: &'a Metadata, key: &[u8]) -> Result<Vec<(String, &'a Entry)>> {
+    let mut dirs: std::collections::HashMap<&[u8], String> = std::collections::HashMap::new();
+    let mut out = Vec::with_capacity(meta.entries.len());
+    // Parents come before their children in this order.
+    for entry in meta.hierarchy_order()? {
+        let name = extract::filename(meta, key, entry)?;
+        let full = match dirs.get(entry.parent_id.as_slice()) {
+            Some(parent) => format!("{parent}/{name}"),
+            None => name,
+        };
+        if entry.is_dir {
+            dirs.insert(&entry.file_id, full.clone());
+        }
+        out.push((full, entry));
+    }
+    Ok(out)
+}
+
+/// Removes files from an archive, each named by its path inside it, such as
+/// `notes.txt` or `folder/notes.txt`.
+///
+/// All the names are resolved before anything is written: one that matches
+/// nothing, or a directory, fails the whole call. Returns the paths removed.
+pub fn remove_files(
+    path: &Path,
+    login: Option<&str>,
+    password: &str,
+    names: &[String],
+) -> Result<Vec<String>> {
+    let mut opened = Opened::read(path, login, password)?;
+
+    let mut doomed: Vec<Vec<u8>> = Vec::new();
+    let mut removed = Vec::new();
+    {
+        let paths = entry_paths(&opened.meta, &opened.key)?;
+        for name in names {
+            let wanted = name.trim_start_matches("./").trim_matches('/');
+            let (full, entry) = paths
+                .iter()
+                .find(|(p, _)| p == wanted)
+                .ok_or_else(|| Error::NoSuchFile(name.clone()))?;
+            if entry.is_dir {
+                return Err(Error::IsDirectory(name.clone()));
+            }
+            if !doomed.contains(&entry.file_id) {
+                doomed.push(entry.file_id.clone());
+                removed.push(full.clone());
+            }
+        }
+    }
+
+    let mut catalog = Tlv::parse(&opened.catalog)?;
+    let mut kept = Vec::with_capacity(catalog.fields.len());
+    for field in catalog.fields.drain(..) {
+        let is_doomed = field.tag == T_FILEPROPS
+            && Tlv::parse(&field.value)?
+                .get(T_FILE_ID)
+                .is_some_and(|id| doomed.iter().any(|d| d == id));
+        if !is_doomed {
+            kept.push(field);
+        }
+    }
+    catalog.fields = kept;
+    opened.catalog = catalog.encode();
+
+    let entries: Vec<Entry> = std::mem::take(&mut opened.meta.entries);
+    for entry in entries.iter().filter(|e| doomed.contains(&e.file_id)) {
+        opened.remove_stream(entry);
+    }
+    opened.meta.entries = entries;
+
+    let expected = opened.meta.entries.len() - doomed.len();
+    commit(path, &opened, password, |_, meta, _| {
+        if meta.entries.len() != expected
+            || meta.entries.iter().any(|e| doomed.contains(&e.file_id))
+        {
+            return Err(Error::EditCheck("a removed file is still listed".into()));
+        }
+        Ok(())
+    })?;
+    Ok(removed)
+}
+
+/// Adds a password access to an archive: a second person, or a second
+/// password, that opens it.
+///
+/// The archive key is wrapped once more, for the new access; no file is
+/// re-encrypted. The new entry uses the password derivation of the access
+/// that opened the archive, so an archive of the 2026 client gets PBKDF2 and
+/// one of the 2025 client PKCS#12. It carries no privilege field, as the
+/// users the client adds.
+pub fn add_password_access(
+    path: &Path,
+    login: Option<&str>,
+    password: &str,
+    new_login: &str,
+    new_password: &str,
+) -> Result<()> {
+    let mut opened = Opened::read(path, login, password)?;
+
+    if opened.meta.access.iter().any(|a| a.login == new_login) {
+        return Err(Error::UserExists(new_login.to_string()));
+    }
+
+    let used = opened
+        .meta
+        .access
+        .iter()
+        .find(|a| a.login == opened.used_login);
+    let derivation = match used.map(|a| &a.kind) {
+        Some(AccessKind::Password {
+            hashfunc: Some(HashFunc::Pbkdf2Sha512),
+            ..
+        }) => HashFunc::Pbkdf2Sha512,
+        _ => HashFunc::Sha256,
+    };
+
+    let access = crate::create::build_password_access_as(
+        derivation,
+        new_login,
+        new_password,
+        &opened.key,
+        crate::create::now_unix(),
+        false,
+    )?;
+
+    let mut ctl = Tlv::parse(&crate::meta::deobfuscate_ctlfile(&opened.ctl_blob)?)?;
+    let list = ctl
+        .fields
+        .iter_mut()
+        .find(|f| f.tag == T_ACCESSLIST)
+        .ok_or(Error::MissingField("accesslist"))?;
+    list.value = Tlv::parse(&list.value)?.encode();
+    list.value.extend(access);
+    opened.ctl_blob = crate::meta::obfuscate_ctlfile(&ctl.encode())?;
+
+    let expected = opened.meta.access.len() + 1;
+    commit(path, &opened, password, |new, meta, key| {
+        if meta.access.len() != expected {
+            return Err(Error::EditCheck("the new access is not listed".into()));
+        }
+        // The new secret must open the archive onto the same key.
+        let again = extract::unlock(&crate::read_metadata(new)?, Some(new_login), new_password)?;
+        if again.as_slice() != key {
+            return Err(Error::EditCheck(
+                "the new access does not give the archive key".into(),
+            ));
+        }
+        Ok(())
+    })
+}
