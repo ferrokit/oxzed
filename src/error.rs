@@ -7,7 +7,7 @@ use std::io;
 /// because the user does not react the same way to each.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("I/O error: {0}")]
+    #[error(transparent)]
     Io(#[from] io::Error),
 
     #[error("this file is not a valid MS-CFB container: {0}")]
@@ -50,7 +50,7 @@ pub enum Error {
     #[error("no access entry for user {0:?} in this archive")]
     NoSuchUser(String),
 
-    #[error("several password access entries ({}); use --login", .0.join(", "))]
+    #[error("several password access entries ({}); use --login", printable_list(.0))]
     AmbiguousUser(Vec<String>),
 
     #[error("unsupported access method: {0}")]
@@ -77,6 +77,13 @@ pub enum Error {
     #[error("invalid entry identifier in the catalog: {0}")]
     InvalidEntryId(String),
 
+    /// A name `create` or `add` was given that no reader could extract.
+    #[error("{name:?} cannot be stored in an archive: {reason}")]
+    UnusableName { name: String, reason: String },
+
+    #[error("invalid login {0:?}: {1}")]
+    BadLogin(String, &'static str),
+
     #[error("two entries are named {0:?} in the same directory")]
     DuplicateName(String),
 
@@ -88,6 +95,12 @@ pub enum Error {
 
     #[error("an access entry named {0:?} already exists in this archive")]
     UserExists(String),
+
+    #[error("{0:?} is the access that opened the archive; open it with another one to remove it")]
+    RemovingOwnAccess(String),
+
+    #[error("{0:?} is a mandatory access and cannot be removed")]
+    MandatoryAccess(String),
 
     /// The archive cannot be modified without losing or breaking something.
     #[error("this archive cannot be modified: {0}")]
@@ -101,3 +114,17 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// Logins come from the archive: their control characters must not reach the
+/// terminal through an error message.
+fn printable_list(logins: &[String]) -> String {
+    logins
+        .iter()
+        .map(|l| {
+            l.chars()
+                .map(|c| if c.is_control() { '\u{00b7}' } else { c })
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}

@@ -1,5 +1,5 @@
-//! Modifying an existing archive: adding files, removing files, adding a
-//! password access.
+//! Modifying an existing archive: adding and removing files, adding and
+//! removing an access, changing a password.
 //!
 //! The archive is never patched in place. Every stream is read, the change is
 //! applied to the metadata, and a **new container** is written next to the
@@ -13,6 +13,8 @@
 //! | add a file | one entry more | untouched | one more |
 //! | remove a file | one entry less | untouched | one less |
 //! | add an access | untouched | one `passworduser` more | untouched |
+//! | remove an access | untouched | one access less | untouched |
+//! | change a password | untouched | one `passworduser` rewrapped | untouched |
 //!
 //! The `_seals` pair of whichever object changed is recomputed, and so is the
 //! seal stream's root digest, which covers the whole file. Everything else is
@@ -21,8 +23,12 @@
 //! date, any stream this code does not know.
 //!
 //! An untouched `_ctlfile` keeps its obfuscation envelope, hence its seal:
-//! re-obfuscating draws a fresh IV, which is only done when an access is
-//! added.
+//! re-obfuscating draws a fresh IV, which is only done when the access list
+//! changes.
+//!
+//! None of this changes the **archive key**. Removing an access or changing
+//! a password stops the old secret from opening this file; it does nothing
+//! about a copy made before, nor about someone who kept the key.
 //!
 //! Requires the archive's secondary key, so an archive without the
 //! `801c0600` block, the 2017 layout, is refused.
@@ -38,7 +44,9 @@ use crate::create::{Input, SEAL_STREAM};
 use crate::crypto::HashFunc;
 use crate::error::{Error, Result};
 use crate::extract;
-use crate::meta::{AccessKind, Entry, Metadata, T_ACCESSLIST, T_FILEPROPS};
+use crate::meta::{
+    AccessKind, Entry, Metadata, T_ACCESSLIST, T_FILEPROPS, T_LOGIN, T_PASSWORDUSER, T_RSAUSER,
+};
 use crate::seals::Verdict;
 use crate::tlv::{Tag, Tlv};
 
@@ -59,6 +67,65 @@ struct Opened {
     /// Every storage (`None`) and stream (`Some`) of the container except
     /// the metadata stream, by full path, parents first.
     nodes: Vec<(String, Option<Vec<u8>>)>,
+    /// The original, locked for as long as the change lasts.
+    _lock: std::fs::File,
+}
+
+/// Locks the archive against another oxzed modifying it at the same time.
+///
+/// Both would start from the same original and the last to finish would
+/// undo the other. The second one is refused rather than made to wait: once
+/// the first has put its result in place, the file the second holds is no
+/// longer the archive.
+fn lock(path: &Path) -> Result<std::fs::File> {
+    let file = std::fs::File::open(path)?;
+    if file.try_lock().is_err() {
+        return Err(Error::NotEditable(
+            "another oxzed is modifying it; run the command again once it is done".into(),
+        ));
+    }
+    // Between opening and locking, a change may have replaced the file
+    // behind the name: what is locked must still be what the name leads to.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (held, named) = (file.metadata()?, std::fs::metadata(path)?);
+        if (held.dev(), held.ino()) != (named.dev(), named.ino()) {
+            return Err(Error::NotEditable(
+                "it was replaced just now by another change; run the command again".into(),
+            ));
+        }
+    }
+    Ok(file)
+}
+
+/// Removes what a killed oxzed left beside this archive: temporary files
+/// whose process is gone. Only where the system says which processes run.
+fn sweep_stale(path: &Path) {
+    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
+        return;
+    };
+    if !Path::new("/proc/self").exists() {
+        return;
+    }
+    let prefix = format!("{name}.oxzed-");
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file_name = entry.file_name();
+        let Some(pid) = file_name
+            .to_str()
+            .and_then(|n| n.strip_prefix(&prefix))
+            .and_then(|n| n.strip_suffix(".tmp"))
+            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        else {
+            continue;
+        };
+        if !Path::new("/proc").join(pid).exists() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 fn metadata_path() -> String {
@@ -71,6 +138,12 @@ fn seal_stream_path() -> String {
 
 impl Opened {
     fn read(path: &Path, login: Option<&str>, password: &str) -> Result<Self> {
+        // Renaming the new file over the original would get past a
+        // read-only flag; the flag says not to.
+        if std::fs::metadata(path)?.permissions().readonly() {
+            return Err(Error::NotEditable("the file is read-only".into()));
+        }
+        let _lock = lock(path)?;
         let meta = crate::read_metadata(path)?;
         let key = extract::unlock(&meta, login, password)?;
         let used_login = meta
@@ -140,6 +213,7 @@ impl Opened {
             catalog,
             seals,
             nodes,
+            _lock,
         })
     }
 
@@ -185,6 +259,19 @@ fn temporary(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
+/// Creates an empty file only its owner can read.
+fn private_file(path: &Path) -> Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?;
+    Ok(())
+}
+
 /// Writes the changed archive beside the original, checks it, and puts it in
 /// the original's place.
 ///
@@ -196,8 +283,15 @@ fn commit(
     password: &str,
     check: impl FnOnce(&Path, &Metadata, &[u8]) -> Result<()>,
 ) -> Result<()> {
+    // A symbolic link is followed: the file it names is the archive, and
+    // the link stays a link.
+    let path = &std::fs::canonicalize(path)?;
+    sweep_stale(path);
     let tmp = temporary(path);
     let result = (|| {
+        // Private from the first byte, whatever the umask: the original's
+        // permissions are only copied once the file is complete.
+        private_file(&tmp)?;
         opened.write(&tmp)?;
         verify(&tmp, &opened.used_login, password, check)?;
         if let Ok(original) = std::fs::metadata(path) {
@@ -318,6 +412,7 @@ fn next_halfanon(taken: &[String], name: &str) -> String {
 /// A name already used at the root is refused, among the inputs as well as
 /// against the archive: nothing is replaced.
 pub fn add_files(path: &Path, login: Option<&str>, password: &str, inputs: &[Input]) -> Result<()> {
+    crate::create::check_input_names(inputs)?;
     let mut opened = Opened::read(path, login, password)?;
 
     let mode = opened.meta.global.mode.ok_or(Error::UnsupportedValue {
@@ -350,6 +445,7 @@ pub fn add_files(path: &Path, login: Option<&str>, password: &str, inputs: &[Inp
             &halfanon,
             &input.data,
             now,
+            input.modified,
         )?;
         halfanons.push(halfanon);
         catalog.extend(file.entry);
@@ -478,6 +574,7 @@ pub fn add_password_access(
     new_login: &str,
     new_password: &str,
 ) -> Result<()> {
+    crate::create::check_login(new_login)?;
     let mut opened = Opened::read(path, login, password)?;
 
     if opened.meta.access.iter().any(|a| a.login == new_login) {
@@ -527,6 +624,199 @@ pub fn add_password_access(
             return Err(Error::EditCheck(
                 "the new access does not give the archive key".into(),
             ));
+        }
+        Ok(())
+    })
+}
+
+/// The access list of a plaintext `_ctlfile`, split into its entries, with
+/// what is needed to put it back.
+struct AccessList {
+    ctl: Tlv,
+    list: Tlv,
+}
+
+impl AccessList {
+    fn read(opened: &Opened) -> Result<Self> {
+        let ctl = Tlv::parse(&crate::meta::deobfuscate_ctlfile(&opened.ctl_blob)?)?;
+        let list = ctl
+            .get_sub(T_ACCESSLIST)?
+            .ok_or(Error::MissingField("accesslist"))?;
+        Ok(AccessList { ctl, list })
+    }
+
+    /// Positions, in the list, of the access entries with this login.
+    fn find(&self, login: &str) -> Result<Vec<usize>> {
+        let mut found = Vec::new();
+        for (i, field) in self.list.fields.iter().enumerate() {
+            if field.tag != T_PASSWORDUSER && field.tag != T_RSAUSER {
+                continue;
+            }
+            let name = Tlv::parse(&field.value)?
+                .get(T_LOGIN)
+                .map(crate::tlv::as_utf16);
+            if name.as_deref() == Some(login) {
+                found.push(i);
+            }
+        }
+        Ok(found)
+    }
+
+    /// The `_ctlfile` with this list, obfuscated again.
+    fn store(mut self) -> Result<Vec<u8>> {
+        let encoded = self.list.encode();
+        let field = self
+            .ctl
+            .fields
+            .iter_mut()
+            .find(|f| f.tag == T_ACCESSLIST)
+            .ok_or(Error::MissingField("accesslist"))?;
+        field.value = encoded;
+        crate::meta::obfuscate_ctlfile(&self.ctl.encode())
+    }
+}
+
+/// Removes an access from an archive, password or certificate, by its login.
+///
+/// The access that opened the archive cannot remove itself: that keeps at
+/// least one working secret, and lets the result be checked with it. A
+/// mandatory access, the mark of a recovery key, is refused too.
+///
+/// The archive key does not change. The removed secret no longer opens this
+/// file, but still opens any copy made before.
+pub fn remove_access(path: &Path, login: Option<&str>, password: &str, doomed: &str) -> Result<()> {
+    let mut opened = Opened::read(path, login, password)?;
+
+    let access = opened
+        .meta
+        .access
+        .iter()
+        .find(|a| a.login == doomed)
+        .ok_or_else(|| Error::NoSuchUser(doomed.to_string()))?;
+    if doomed == opened.used_login {
+        return Err(Error::RemovingOwnAccess(doomed.to_string()));
+    }
+    if access.is_mandatory {
+        return Err(Error::MandatoryAccess(doomed.to_string()));
+    }
+
+    let mut accesses = AccessList::read(&opened)?;
+    let at = accesses.find(doomed)?;
+    if at.len() != 1 {
+        return Err(Error::NotEditable(format!(
+            "{} access entries are named {doomed:?}",
+            at.len()
+        )));
+    }
+    accesses.list.fields.remove(at[0]);
+    opened.ctl_blob = accesses.store()?;
+
+    let expected = opened.meta.access.len() - 1;
+    commit(path, &opened, password, |_, meta, _| {
+        if meta.access.len() != expected || meta.access.iter().any(|a| a.login == doomed) {
+            return Err(Error::EditCheck(
+                "the removed access is still listed".into(),
+            ));
+        }
+        Ok(())
+    })
+}
+
+/// Fields of a `passworduser` entry that depend on the password: the wrapped
+/// archive key, the derivation and its parameters, the verifier.
+const PASSWORD_FIELDS: [Tag; 9] = [
+    Tag::new([0x80, 0x74, 0x05, 0x00]),
+    Tag::new([0x80, 0x75, 0x02, 0x00]),
+    Tag::new([0x80, 0x76, 0x05, 0x00]),
+    Tag::new([0x80, 0x77, 0x02, 0x00]),
+    Tag::new([0x80, 0x78, 0x02, 0x00]),
+    Tag::new([0x80, 0x79, 0x05, 0x00]),
+    Tag::new([0x80, 0x7a, 0x05, 0x00]),
+    Tag::new([0x80, 0x7b, 0x02, 0x00]),
+    Tag::new([0x80, 0x7c, 0x02, 0x00]),
+];
+
+/// Changes the password of the access that opens the archive.
+///
+/// The archive key is wrapped again under the new password, with fresh
+/// salts; the entry keeps its login, its privileges and its date. The
+/// derivation stays the entry's own, except PKCS#12 over SHA-1, which no
+/// client was seen writing and which becomes SHA-256.
+///
+/// The archive key does not change: the old password no longer opens this
+/// file, but still opens any copy made before.
+pub fn change_password(
+    path: &Path,
+    login: Option<&str>,
+    password: &str,
+    new_password: &str,
+) -> Result<()> {
+    let mut opened = Opened::read(path, login, password)?;
+    let user = opened.used_login.clone();
+
+    let derivation = match opened.meta.access.iter().find(|a| a.login == user) {
+        Some(access) => match &access.kind {
+            AccessKind::Password {
+                hashfunc: Some(HashFunc::Pbkdf2Sha512),
+                ..
+            } => HashFunc::Pbkdf2Sha512,
+            _ => HashFunc::Sha256,
+        },
+        None => HashFunc::Sha256,
+    };
+
+    let mut accesses = AccessList::read(&opened)?;
+    let at: Vec<usize> = accesses
+        .find(&user)?
+        .into_iter()
+        .filter(|&i| accesses.list.fields[i].tag == T_PASSWORDUSER)
+        .collect();
+    if at.len() != 1 {
+        return Err(Error::NotEditable(format!(
+            "{} password access entries are named {user:?}",
+            at.len()
+        )));
+    }
+
+    // A fresh entry gives the password-dependent fields; they replace the
+    // old ones in place, so every other field stays as the creator wrote it.
+    let fresh = crate::create::build_password_access_as(
+        derivation,
+        &user,
+        new_password,
+        &opened.key,
+        crate::create::now_unix(),
+        false,
+    )?;
+    let fresh = Tlv::parse(&fresh)?
+        .get_sub(T_PASSWORDUSER)?
+        .ok_or(Error::MissingField("passworduser"))?;
+
+    let mut entry = Tlv::parse(&accesses.list.fields[at[0]].value)?;
+    for tag in PASSWORD_FIELDS {
+        let value = fresh
+            .get(tag)
+            .ok_or(Error::MissingField("a password field"))?;
+        let field = entry
+            .fields
+            .iter_mut()
+            .find(|f| f.tag == tag)
+            .ok_or(Error::MissingField("a password field of the access entry"))?;
+        field.value = value.to_vec();
+    }
+    accesses.list.fields[at[0]].value = entry.encode();
+    opened.ctl_blob = accesses.store()?;
+
+    let old_key = opened.key.clone();
+    let expected = opened.meta.access.len();
+    commit(path, &opened, new_password, |_, meta, key| {
+        if meta.access.len() != expected || key != old_key.as_slice() {
+            return Err(Error::EditCheck(
+                "the new password does not give the archive key".into(),
+            ));
+        }
+        if extract::unlock(meta, Some(&user), password).is_ok() && password != new_password {
+            return Err(Error::EditCheck("the old password still opens it".into()));
         }
         Ok(())
     })

@@ -159,6 +159,54 @@ pub fn archive_seal_key(
     seal_key(&plain, archive_key).map(Some)
 }
 
+/// What, in an archive as a whole, no longer matches its seals: the objects
+/// of `_seals` and the root digest of the seal stream. Empty when everything
+/// holds, or when the archive carries no seal to check.
+///
+/// This is the check behind the client's alteration warning. It says the
+/// file is not as its last writer left it, not which file inside changed:
+/// the [per-file seals](check_file_seal) say that.
+pub fn container_defects(path: &std::path::Path, seal_key: &[u8]) -> Result<Vec<String>> {
+    let mut defects = Vec::new();
+    let mut container = crate::cfb::Container::open(path)?;
+    let props = crate::oleps::parse(&container.metadata_stream()?)?;
+
+    if let Ok(seals_raw) = props.get("_seals") {
+        let prop0005 = match container
+            .stream_paths()
+            .into_iter()
+            .find(|p| p.ends_with("/prop0005"))
+        {
+            Some(p) => container.read_stream(&p)?,
+            None => None,
+        };
+        let verdicts = verify(
+            seals_raw,
+            seal_key,
+            props.get("_ctlfile")?,
+            props.get("_catalog")?,
+            prop0005.as_deref(),
+        )?;
+        for (object, verdict) in verdicts {
+            if verdict == Verdict::Altered {
+                defects.push(format!("the seal of {object} does not match"));
+            }
+        }
+    }
+
+    let file = std::fs::read(path)?;
+    if let Ok(at) = find_payload(&file) {
+        let stored = container
+            .read_stream(crate::create::SEAL_STREAM)?
+            .and_then(|s| stream_root(&s));
+        let computed = root_digest(&file, at, seal_key)?;
+        if stored.as_deref() != Some(computed.as_slice()) {
+            defects.push("the container does not match the root digest of its seal stream".into());
+        }
+    }
+    Ok(defects)
+}
+
 /// Builds the `_seals` property for the objects an archive carries.
 ///
 /// `ctlfile_blob` is the `_ctlfile` **as stored**, obfuscation envelope

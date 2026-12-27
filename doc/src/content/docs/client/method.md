@@ -125,7 +125,7 @@ not.
 | scope of the alteration check | the **physical file**: single-byte changes in dead space trigger it |
 | read-write | exercised in 2026.3.6 on an oxzed archive: add a file, add a user, delete, rename, then read back by oxzed under both accesses |
 | several password accesses | two, written by 2026.3.6, each opens in oxzed |
-| archives modified by oxzed | `add`, `rm`, `add-user`: **accepted by 2026.3.6 with no alteration warning** and extracted byte for byte, each alone on an archive of that client, all three on one of oxzed; the added user opens it in the client, as second and as third access. Not checked on 2025.1.14 |
+| archives modified by oxzed | `add`, `rm`, `add-user`: **accepted by 2026.3.6 with no alteration warning** and extracted byte for byte, each alone on an archive of that client, all three on one of oxzed; the added user opens it in the client, as second and as third access. `rm-user` and `passwd`: accepted the same way, with the new password, an archive left to a non-administrator user included. Not checked on 2025.1.14 |
 | RSA certificate access | wrapping identified on one archive of 2026.3.6, RSA-OAEP with SHA-256; not implemented in oxzed |
 | STREAM mode (103) | 2017 test vectors; never observed on a real archive |
 | SHA-1 (`pkcs12_hashfunc` = 21) | 2017 test vectors; never observed on a real archive |

@@ -83,6 +83,7 @@ fn sizes_around_boundaries() {
         .map(|&n| Input {
             name: format!("size_{n:05}.bin"),
             data: pattern(n),
+            modified: None,
         })
         .collect();
     round_trip("boundaries.zed", inputs);
@@ -96,21 +97,25 @@ fn compressible_and_incompressible_contents() {
         Input {
             name: "zeros_64k.bin".into(),
             data: vec![0u8; 65_536],
+            modified: None,
         },
         // Repetitive text: highly compressible.
         Input {
             name: "repetitive.txt".into(),
             data: "abcdefgh".repeat(8_000).into_bytes(),
+            modified: None,
         },
         // Incompressible: the zlib stream is longer than the plaintext.
         Input {
             name: "random_64k.bin".into(),
             data: pattern(65_536),
+            modified: None,
         },
         // Just below then just above one chunk, once compressed.
         Input {
             name: "medium.bin".into(),
             data: pattern(700),
+            modified: None,
         },
     ];
     round_trip("compression.zed", inputs);
@@ -123,28 +128,34 @@ fn unicode_and_long_filenames() {
         Input {
             name: "accentué-éàüö.txt".into(),
             data: b"accents".to_vec(),
+            modified: None,
         },
         Input {
             name: "日本語のファイル.txt".into(),
             data: b"cjk".to_vec(),
+            modified: None,
         },
         Input {
             name: "emoji-\u{1F600}-\u{1F512}.bin".into(),
             data: pattern(100),
+            modified: None,
         },
         Input {
             name: "spaces and (parentheses) [brackets].txt".into(),
             data: b"punctuation".to_vec(),
+            modified: None,
         },
         // Long name: the encrypted name spans several AES blocks.
         Input {
             name: format!("{}.txt", "very_long_name_".repeat(8)),
             data: b"long".to_vec(),
+            modified: None,
         },
         // One-character name: the ciphertext is 2 bytes, hence STREAM.
         Input {
             name: "a".into(),
             data: b"short".to_vec(),
+            modified: None,
         },
     ];
     round_trip("names.zed", inputs);
@@ -156,6 +167,7 @@ fn archive_with_many_files() {
         .map(|i| Input {
             name: format!("file_{i:03}.dat"),
             data: pattern(i * 37 % 900),
+            modified: None,
         })
         .collect();
     round_trip("many.zed", inputs);
@@ -169,6 +181,7 @@ fn single_large_file() {
         vec![Input {
             name: "large.bin".into(),
             data: pattern(400_000),
+            modified: None,
         }],
     );
 }
@@ -183,10 +196,12 @@ fn identical_contents_encrypt_differently() {
         Input {
             name: "copy_a.bin".into(),
             data: data.clone(),
+            modified: None,
         },
         Input {
             name: "copy_b.bin".into(),
             data: data.clone(),
+            modified: None,
         },
     ];
     oxzed::create::create(&path, "witness", PASSWORD, &inputs).expect("creation");
@@ -232,6 +247,7 @@ fn unusual_passwords() {
         let inputs = vec![Input {
             name: "x.txt".into(),
             data: b"content".to_vec(),
+            modified: None,
         }];
         oxzed::create::create(&path, "u", pw, &inputs).expect("creation");
 
@@ -272,6 +288,7 @@ fn aes256_sizes_around_boundaries() {
         .map(|&n| Input {
             name: format!("t256_{n:05}.bin"),
             data: pattern(n),
+            modified: None,
         })
         .collect();
 
@@ -319,6 +336,7 @@ fn aes128_and_aes256_coexist() {
         let inputs = vec![Input {
             name: "f.bin".into(),
             data: data.clone(),
+            modified: None,
         }];
         oxzed::create::create_with(&path, "u", PASSWORD, &inputs, size).expect("creation");
 
@@ -344,6 +362,7 @@ fn stream_names_are_thirty_characters() {
         .map(|i| Input {
             name: format!("f{i}.txt"),
             data: vec![b'x'; i],
+            modified: None,
         })
         .collect();
     oxzed::create::create(&path, "witness", PASSWORD, &inputs).expect("creation");

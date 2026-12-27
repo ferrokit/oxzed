@@ -66,6 +66,10 @@ const MODE_CODE: u32 = 104;
 pub struct Input {
     pub name: String,
     pub data: Vec<u8>,
+    /// When the file was last modified, as a Unix timestamp: recorded as
+    /// its last-write date, as the client does. `None` records the moment
+    /// it is added.
+    pub modified: Option<i64>,
 }
 
 /// Fills a buffer with random bytes.
@@ -92,7 +96,8 @@ fn utf16(s: &str) -> Vec<u8> {
 /// Windows FILETIME from a Unix timestamp.
 fn filetime(unix: i64) -> [u8; 8] {
     const EPOCH_DELTA: i64 = 11_644_473_600;
-    (((unix + EPOCH_DELTA) as u64) * 10_000_000).to_le_bytes()
+    // A date before 1601 has no FILETIME: it is recorded as that origin.
+    (((unix + EPOCH_DELTA).max(0) as u64).saturating_mul(10_000_000)).to_le_bytes()
 }
 
 pub(crate) fn now_unix() -> i64 {
@@ -333,6 +338,12 @@ pub struct Options {
     /// On by default: without it the official client reports an alteration and
     /// opens the archive read-only, which defeats the point of writing one.
     pub seal_stream: bool,
+    /// Store names [`extract::safe_filename`](crate::extract::safe_filename)
+    /// refuses, such as `../x`. Off by default, and nothing in the command
+    /// line turns it on: it exists to build the hostile archives the
+    /// extraction tests need.
+    #[doc(hidden)]
+    pub unchecked_names: bool,
 }
 
 impl Default for Options {
@@ -343,6 +354,7 @@ impl Default for Options {
             derivation: HashFunc::Sha256,
             template: None,
             seal_stream: true,
+            unchecked_names: false,
         }
     }
 }
@@ -387,6 +399,10 @@ pub fn create_with(
 /// are refused: the archive would hold two entries no file system can restore
 /// side by side, and extracting it would silently keep only one.
 pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options) -> Result<()> {
+    check_login(&opts.login)?;
+    if !opts.unchecked_names {
+        check_input_names(inputs)?;
+    }
     let mut names = std::collections::HashSet::with_capacity(inputs.len());
     for input in inputs {
         if !names.insert(input.name.as_str()) {
@@ -529,6 +545,7 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
             &halfanon(input, inputs),
             &input.data,
             now,
+            input.modified,
         )?;
         catalog.extend(file.entry);
         streams.push((file.stream_name, file.stream));
@@ -587,6 +604,7 @@ pub(crate) fn new_file(
     halfanon: &str,
     data: &[u8],
     now: i64,
+    modified: Option<i64>,
 ) -> Result<NewFile> {
     let mut file_id = [0u8; 16];
     fill(&mut file_id)?;
@@ -611,7 +629,10 @@ pub(crate) fn new_file(
         &(data.len() as u64).to_le_bytes(),
     ));
     e.extend(tlv(Tag::new([0x80, 0x34, 0x05, 0x00]), &filetime(now)));
-    e.extend(tlv(Tag::new([0x80, 0x35, 0x05, 0x00]), &filetime(now)));
+    e.extend(tlv(
+        Tag::new([0x80, 0x35, 0x05, 0x00]),
+        &filetime(modified.unwrap_or(now)),
+    ));
     e.extend(tlv(Tag::new([0x80, 0x36, 0x05, 0x00]), &filetime(now)));
     e.extend(tlv(Tag::new([0x00, 0x38, 0x05, 0x00]), &name_ct));
     e.extend(tlv(Tag::new([0x00, 0x39, 0x05, 0x00]), &[0]));
@@ -714,5 +735,34 @@ fn write_container(
     }
 
     comp.flush()?;
+    Ok(())
+}
+
+/// Refuses a name `extract` would refuse: stored, the file could be listed
+/// and removed but never written back to disk.
+pub(crate) fn check_input_names(inputs: &[Input]) -> Result<()> {
+    for input in inputs {
+        if let Some(reason) = crate::extract::name_defect(&input.name) {
+            return Err(Error::UnusableName {
+                name: input.name.clone(),
+                reason: reason.to_string(),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// A login is shown in clear by every reader and typed by its owner: empty,
+/// or with control characters, it can be neither.
+pub(crate) fn check_login(login: &str) -> Result<()> {
+    if login.is_empty() {
+        return Err(Error::BadLogin(login.to_string(), "it is empty"));
+    }
+    if login.chars().any(char::is_control) {
+        return Err(Error::BadLogin(
+            login.to_string(),
+            "it contains a control character",
+        ));
+    }
     Ok(())
 }

@@ -236,6 +236,7 @@ fn created_archive_seals_itself_consistently() {
         &[oxzed::create::Input {
             name: "a.txt".into(),
             data: b"content".to_vec(),
+            modified: None,
         }],
     )
     .expect("create");
@@ -291,6 +292,7 @@ fn template_archive_seals_all_three_objects() {
         &[oxzed::create::Input {
             name: "a.txt".into(),
             data: b"content".to_vec(),
+            modified: None,
         }],
         &oxzed::create::Options {
             login: "me".into(),
@@ -440,6 +442,7 @@ fn created_archive_root_digest_verifies() {
         &[oxzed::create::Input {
             name: "a.txt".into(),
             data: b"content".to_vec(),
+            modified: None,
         }],
         &oxzed::create::Options {
             login: "me".into(),
@@ -557,6 +560,7 @@ fn large_created_archive_root_digest_verifies() {
         &[oxzed::create::Input {
             name: "large.bin".into(),
             data,
+            modified: None,
         }],
     )
     .expect("create");

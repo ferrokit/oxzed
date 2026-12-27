@@ -17,9 +17,10 @@ use std::path::Path;
 
 pub use error::{Error, Result};
 
-/// OLEPS property names described by the 2017 specification.
-/// Any additional name is reported to the user rather than ignored.
-pub const KNOWN_PROPERTIES: [&str; 2] = ["_ctlfile", "_catalog"];
+/// OLEPS property names oxzed reads: the two of the 2017 specification and
+/// `_seals`, which later clients added. Any other name is reported to the
+/// user rather than ignored.
+pub const KNOWN_PROPERTIES: [&str; 3] = ["_ctlfile", "_catalog", "_seals"];
 
 /// Opens an archive and reads all the metadata available **without a
 /// password**.

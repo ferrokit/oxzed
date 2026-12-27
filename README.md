@@ -20,10 +20,12 @@ oxzed extract secret.zed -o out/                 # decrypts into out/
 oxzed add-user secret.zed bob                    # a second account, with its own password
 oxzed add secret.zed notes.txt -l alice          # adds a file
 oxzed rm secret.zed report.pdf -l alice          # removes a file
+oxzed passwd secret.zed -l alice                 # changes alice's password
+oxzed rm-user secret.zed bob -l alice            # removes bob's account
 ```
 
-`secret.zed` opens in ZED! and ZED! FREE with the login `alice` and that
-password, and `extract` works the same on a container received from someone
+`secret.zed` opens in ZED! FREE (checked on 2025.1.14 and 2026.3.6) with the
+login `alice` and that password, and `extract` works the same on a container received from someone
 using ZED!. The [quickstart](doc/src/content/docs/quickstart.md) walks through
 it; [Usage](#usage) below has every option.
 
@@ -40,72 +42,6 @@ it; [Usage](#usage) below has every option.
 
 The full notice is in the documentation: [`doc/src/content/docs/legal.md`](doc/src/content/docs/legal.md)
 (page `/legal/` of the site).
-
-## Status
-
-| | |
-|---|---|
-| `list` | ✅ metadata, hierarchy, access entries: no secret needed |
-| `list --with-names` | ✅ real names (requires the secret) |
-| `extract` | ✅ **byte for byte identical** to the original plaintext |
-| `create` | ✅ archives the official client opens **without a warning** and extracts |
-| `add`, `rm` | ✅ add and remove files in an existing archive, oxzed's or the client's; the client opens the result **without a warning** |
-| `add-user` | ✅ adds a password access; the added user opens the archive in the client |
-| several password accesses | ✅ read with `--login` |
-| access by RSA certificate | ❌ listed, not usable to open the archive |
-| removing an access, changing a password, creating directories | ❌ |
-
-Validated against the official client in two versions, **ZED! FREE 2025.1.14**
-and **ZED! FREE 2026.3.6**:
-
-- extraction byte for byte identical on four archives produced by the 2025
-  client and five produced by the 2026 one, which derives the key from the
-  password differently (PBKDF2 with HMAC-SHA-512 instead of the PKCS#12
-  method); among them a 37-entry tree with Unicode names and an archive with
-  two password accesses;
-- our **re-encryption reproduces exactly** the streams the client wrote
-  (compared at the compressed level, not at the plaintext level);
-- an archive produced by `create` **opens in the official client**, which
-  decrypts its file names and **extracts its files**, byte for byte: every
-  file carries the two keyed seals the client checks before extracting, and
-  `extract` checks them the same way. Checked on 2026.3.6 with 27 files at
-  the format's boundary sizes in AES-128 and AES-256 under both password
-  derivations, with 250 files, and with a 20 MB file;
-- every file's stream is named with the **thirty characters** the client looks
-  for. Stripping trailing zero bytes, as the 2017 extractor does, gives a
-  shorter name for one identifier in 256, and the client then hides the file;
-- oxzed **modifies** existing archives: after `add`, `rm` or `add-user`, on an
-  archive the 2026 client created or one oxzed created, that client opens the
-  result without a warning and extracts it byte for byte, under the added
-  access too, and with three accesses where its own free edition writes two;
-- the 2026 client can then **edit** such an archive, add a file, add a user,
-  delete, rename, and oxzed reads the result back under either access;
-- the derivation of the `_seals` integrity digests is **identified and
-  reproduced**: each sealed object carries a pair (SHA-256, then
-  HMAC-SHA-256 of that SHA-256 under the secondary key of the `801c0600`
-  block). The recipe reproduces the client's six digests on all four fixtures,
-  which `tests/seals.rs` checks;
-- the seal stream `~zedCFSTG_PGI_SEAL_STREAM` is **reproduced byte for byte**,
-  root digest included:
-  `HMAC-SHA-256(secondary key, SHA-256(container, seal payload masked with 0xa5) || date)`;
-- above 1 MiB the container is hashed **in 1 MiB segments**, whose SHA-256 are
-  concatenated in that message in place of the single one. This reproduces the
-  digest **ZED! FREE 2026.3.6** wrote in a 3 MB archive of its own, and that
-  client accepts what oxzed writes at 1 MiB and 2 MiB exactly, on two and three
-  segments, in AES-128 and AES-256;
-- **archives `create` produces are accepted by the official client with no
-  alteration warning**: the condition under which it would set them read-only.
-  Established on ZED! FREE 2025.1.14 running natively on x86-64, with an
-  untouched client archive as control in the same session.
-
-What is not covered: access by RSA certificate is not implemented, though its
-wrapping is identified (RSA-OAEP with SHA-256); no AES-256 archive produced by
-an official client was available for comparison, the free edition writing
-AES-128 only. Archives **larger than 1 MiB**, the PBKDF2 derivation, the
-per-file seals and extraction by the client were checked against ZED! FREE
-2026.3.6 only: no 2025.1.14 client was at hand when they were worked out. No
-older version and no paid edition was tested.
-Keep another copy of anything that matters.
 
 ## Documentation
 
@@ -157,6 +93,8 @@ oxzed <COMMAND>
   add      Adds files to an existing archive
   rm       Removes files from an existing archive
   add-user Adds a password access to an existing archive
+  rm-user  Removes an access from an existing archive
+  passwd   Changes the password of an access
 ```
 
 `oxzed <command> --help` describes every option.
@@ -165,7 +103,7 @@ oxzed <COMMAND>
 
 The password is never a command-line argument, where it would be visible
 to other processes and kept in the shell history. It is either prompted for
-interactively, or read from the first line of standard input with
+interactively, or read from standard input, one line per password asked, with
 `--password-stdin`:
 
 ```sh
@@ -202,25 +140,15 @@ oxzed extract archive.zed -o out/ --no-verify  # extracts despite a wrong seal
 `--login` is only needed when an archive has several password access entries.
 Extraction refuses entry names that would write outside the target directory,
 checks every decrypted file against the size recorded in the catalog, and
-stops rather than replace a file that already exists, unless `--overwrite` is
-given. It also checks each file's keyed seal first and stops on a mismatch, as
+refuses to replace a file that already exists, unless `--overwrite` is given,
+before writing anything. It also checks each file's keyed seal first and stops on a mismatch, as
 the official client does: the archive was modified after its creation.
-`--no-verify` turns that into a warning.
+`--no-verify` turns that into a warning. The archive as a whole is checked
+too: if it is not as its last writer sealed it, a warning says so.
 
-| error message | meaning |
-|---|---|
-| `wrong password` | the password verifier did not match |
-| `no access entry for user "..." in this archive` | `--login` names an entry the archive does not have |
-| `several password access entries (...); use --login` | the archive has several; choose one |
-| `this file is not a valid MS-CFB container` | not a `.zed` archive |
-| `metadata stream missing: not a .zed archive ...` | an MS-CFB file that is not a `.zed` archive |
-| `unsupported value for ..., unknown format version` | a format variant this tool does not know |
-| `dangerous file name in the archive ...` | an entry name that would escape the target directory |
-| `... already exists; use --overwrite to replace it` | extraction would replace a file |
-| `...: the stored stream does not match its seal ...` | the file's encrypted data was modified after the archive was created |
-| `unsupported access method: this access entry uses an RSA key ...` | `--login` names a certificate access |
-| `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` |
-| `invalid entry identifier in the catalog ...` | a malformed hierarchy: shared or missing identifiers |
+Each failure has its own message, so that a wrong password is never confused
+with a damaged archive; the
+[usage page](doc/src/content/docs/usage.md#errors) lists the ones a user meets.
 
 ### Create
 
@@ -229,19 +157,22 @@ oxzed create -o archive.zed report.pdf notes.txt -l me
 oxzed create -o archive.zed data.bin --key-size 256
 oxzed create -o archive.zed data.bin --kdf pbkdf2-sha512
 
-# All six integrity seals, by copying the watermark property set from one of
-# your own archives.
+# All six integrity seals, by copying the watermark property set from an
+# archive the official client wrote.
 oxzed create -o archive.zed data.bin --template reference.zed
 ```
 
 `--template` copies the auxiliary property set (`CONTENTS`, `prop0005`) from an
-archive you own, which makes the third seal pair computable, six digests rather
+archive the official client wrote (oxzed's own have none), which makes the third seal pair computable, six digests rather
 than four. It is not needed for the client to accept the archive: that was
 tested both ways. oxzed ships no such blob; it is specific to the installation
 that produced it.
 
 Every file lands at the archive's root under its base name, so two files with
-the same name are refused. The archive gets one password access entry, named
+the same name are refused, as are a directory and a name that could not be
+extracted again. Each file keeps its modification date, which `extract`
+restores. `--quiet` drops the reminder printed at each creation. An existing output file is not replaced without
+`--overwrite`, and an empty password is refused. The archive gets one password access entry, named
 after `--login` (default `user`). The key size defaults to AES-128, the only size the free official client
 produces; `--key-size 256` is available.
 
@@ -260,19 +191,25 @@ older behaviour, which the client flags and opens read-only.
 oxzed add archive.zed notes.txt photo.jpg     # adds files at the root
 oxzed rm archive.zed notes.txt folder/old.txt # removes files, named by their path in the archive
 oxzed add-user archive.zed bob                # adds a password access
+oxzed rm-user archive.zed bob -l alice        # removes an access; not the one in use
+oxzed passwd archive.zed -l alice             # changes alice's password
 ```
 
-All three take the archive's password, and `--login` when it has several
+All five take the archive's password, and `--login` when it has several
 accesses. `add` refuses a name already used at the root rather than replace
 the file; `rm` does not remove directories; `add-user` asks for the archive's
-password, then twice for the new one.
+password, then twice for the new one, and so does `passwd`.
+
+`rm-user` and `passwd` protect the file from then on. The archive key is not
+renewed: the old secret still opens any copy made before.
 
 The archive is never patched in place: the new container is written beside
 the original, sealed, reopened and checked, then put in its place, so a
-failure leaves the original untouched. The other accesses and the client's
+failure leaves the original untouched. A second modification started while
+one is running is refused. The other accesses and the client's
 watermark are carried over byte for byte.
 
-`list --with-names` on the `test4.zed` fixture (nested directories):
+`list --with-names` on an archive with nested directories:
 
 ```
 Archive
@@ -294,9 +231,75 @@ Content (5 entries: 2 files, 3 directories)
       accentue.txt                               24  2026-10-06 18:40:43Z
   dossier_vide/
   accentue.txt                               24  2026-10-06 18:40:43Z
-
-Note: properties not documented by the 2017 specification: _seals
 ```
+
+## Status
+
+| | |
+|---|---|
+| `list` | ✅ metadata, hierarchy, access entries: no secret needed |
+| `list --with-names` | ✅ real names (requires the secret) |
+| `extract` | ✅ **byte for byte identical** to the original plaintext |
+| `create` | ✅ archives the official client opens **without a warning** and extracts |
+| `add`, `rm` | ✅ add and remove files in an existing archive, oxzed's or the client's; the client opens the result **without a warning** |
+| `add-user` | ✅ adds a password access; the added user opens the archive in the client |
+| `rm-user`, `passwd` | ✅ remove an access, change a password; the client opens the result **without a warning**, with the new password |
+| several password accesses | ✅ read with `--login` |
+| access by RSA certificate | ❌ listed, not usable to open the archive |
+| creating or removing directories, renewing the archive key | ❌ |
+
+Validated against the official client in two versions, **ZED! FREE 2025.1.14**
+and **ZED! FREE 2026.3.6**:
+
+- extraction byte for byte identical on four archives produced by the 2025
+  client and five produced by the 2026 one, which derives the key from the
+  password differently (PBKDF2 with HMAC-SHA-512 instead of the PKCS#12
+  method); among them a 37-entry tree with Unicode names and an archive with
+  two password accesses;
+- our **re-encryption reproduces exactly** the streams the client wrote
+  (compared at the compressed level, not at the plaintext level);
+- an archive produced by `create` **opens in the official client**, which
+  decrypts its file names and **extracts its files**, byte for byte: every
+  file carries the two keyed seals the client checks before extracting, and
+  `extract` checks them the same way. Checked on 2026.3.6 with 27 files at
+  the format's boundary sizes in AES-128 and AES-256 under both password
+  derivations, with 250 files, and with a 20 MB file;
+- every file's stream is named with the **thirty characters** the client looks
+  for. Stripping trailing zero bytes, as the 2017 extractor does, gives a
+  shorter name for one identifier in 256, and the client then hides the file;
+- oxzed **modifies** existing archives: after `add`, `rm`, `add-user`,
+  `rm-user` or `passwd`, on an
+  archive the 2026 client created or one oxzed created, that client opens the
+  result without a warning and extracts it byte for byte, under the added
+  access too, and with three accesses where its own free edition writes two;
+- the 2026 client can then **edit** such an archive, add a file, add a user,
+  delete, rename, and oxzed reads the result back under either access;
+- the derivation of the `_seals` integrity digests is **identified and
+  reproduced**: each sealed object carries a pair (SHA-256, then
+  HMAC-SHA-256 of that SHA-256 under the secondary key of the `801c0600`
+  block). The recipe reproduces the client's six digests on all four fixtures,
+  which `tests/seals.rs` checks;
+- the seal stream `~zedCFSTG_PGI_SEAL_STREAM` is **reproduced byte for byte**,
+  root digest included:
+  `HMAC-SHA-256(secondary key, SHA-256(container, seal payload masked with 0xa5) || date)`;
+- above 1 MiB the container is hashed **in 1 MiB segments**, whose SHA-256 are
+  concatenated in that message in place of the single one. This reproduces the
+  digest **ZED! FREE 2026.3.6** wrote in a 3 MB archive of its own, and that
+  client accepts what oxzed writes at 1 MiB and 2 MiB exactly, on two and three
+  segments, in AES-128 and AES-256;
+- **archives `create` produces are accepted by the official client with no
+  alteration warning**: the condition under which it would set them read-only.
+  Established on ZED! FREE 2025.1.14 running natively on x86-64, with an
+  untouched client archive as control in the same session.
+
+What is not covered: access by RSA certificate is not implemented, though its
+wrapping is identified (RSA-OAEP with SHA-256); no AES-256 archive produced by
+an official client was available for comparison, the free edition writing
+AES-128 only. Archives **larger than 1 MiB**, the PBKDF2 derivation, the
+per-file seals and extraction by the client were checked against ZED! FREE
+2026.3.6 only: no 2025.1.14 client was at hand when they were worked out. No
+older version and no paid edition was tested.
+Keep another copy of anything that matters.
 
 ## What the format holds in store
 
@@ -321,7 +324,12 @@ documented and **established by observation**:
 - `extract::safe_filename` rejects names that would write outside the target
   directory (`../`, separators, `.`, `..`, control characters, Windows absolute
   paths). An archive often arrives by e-mail: its content is untrusted input.
-- Extraction never replaces an existing file unless asked to, and decompression
+- No command replaces an existing file unless asked to: `extract` and
+  `create` need `--overwrite`, `add` refuses a name already in the archive.
+- With `--password-stdin`, a missing line is an error and an empty new
+  password is refused: a broken pipeline cannot produce an unprotected archive.
+- Extraction warns when the container is not as its last writer sealed it,
+  the check behind the client's alteration warning, and decompression
   stops at the size the catalog declares, which defuses a zlib bomb.
 - Names and logins read from an archive are printed with their control
   characters replaced, so they cannot drive the terminal.
@@ -331,7 +339,7 @@ documented and **established by observation**:
 
 ## Tests
 
-106 tests, including:
+118 tests, including:
 
 - **differential** tests against four archives from the 2025 client and five
   from the 2026 one, byte for byte, including the six `_seals` digests of each,
@@ -345,8 +353,8 @@ documented and **established by observation**:
 - **hostile inputs**: archives truncated and corrupted at many offsets, path
   traversal names, tricky Unicode, cyclic or orphan hierarchies, a directory
   that is its own child, absurd counts, content larger than declared;
-- **modifications** (`tests/edit.rs`): after `add`, `rm` and `add-user`,
-  every other file reads back as before and every seal holds, on oxzed's
+- **modifications** (`tests/edit.rs`): after `add`, `rm`, `add-user`,
+  `rm-user` and `passwd`, every other file reads back as before and every seal holds, on oxzed's
   archives and on a copy of one the 2026 client wrote; a refused change
   leaves the archive byte for byte as it was;
 - **the binary itself** (`tests/cli.rs`): listing a hostile archive, refusing
