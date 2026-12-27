@@ -1,7 +1,10 @@
 ---
-title: Installation and usage
-description: Build oxzed with Cargo, then inspect, extract and create .zed archives from the command line.
+title: Usage
+description: Every oxzed command and option, from installing to inspecting, extracting and creating .zed archives.
 ---
+
+New to oxzed? The [quickstart](/quickstart/) installs it and encrypts a first
+file in four commands. This page is the reference.
 
 ## Installation
 
@@ -9,7 +12,11 @@ oxzed is built from source with Cargo. It needs a stable Rust toolchain,
 installed with [rustup](https://rustup.rs); it is developed and tested with
 Rust 1.98. It has no system dependency and needs no network access at run time.
 
-From a clone of the repository:
+```sh
+cargo install --git https://github.com/AYDEV-FR/oxzed --locked
+```
+
+or, from a clone of the repository:
 
 ```sh
 cargo install --path . --locked     # installs `oxzed` into ~/.cargo/bin
@@ -32,8 +39,17 @@ oxzed <COMMAND>
 
   list     Shows an archive's metadata, without a password
   extract  Decrypts an archive into a directory
-  create   Creates an encrypted archive, EXPERIMENTAL
+  create   Creates an encrypted archive
 ```
+
+| what | supported |
+|---|---|
+| password access, written by ZED! FREE 2025.1.14 or 2026.3.6 | read and written |
+| archives with several password accesses | read, with `--login` |
+| AES-128 and AES-256 | read and written |
+| access by RSA certificate | listed, not usable to open the archive |
+| adding a file or an access to an existing archive | no: an archive is written once |
+| directories | read; `create` puts every file at the root |
 
 `oxzed <command> --help` describes every option.
 
@@ -130,12 +146,12 @@ exists, unless `--overwrite` is given.
 
 ## Create
 
-:::caution[Young, not experimental any more]
-The official client accepts archives produced by `create` without reporting an
-alteration: the [integrity seal](/format/integrity/), stream included, is
-emitted by default. But AES-256 is checked by round trip and by reading back in
-the client only, access by RSA certificate is not implemented, and this rests
-on two versions of the free client.
+:::caution[Young]
+The official client opens archives produced by `create` without reporting an
+alteration, and extracts their files byte for byte: the
+[integrity seals](/format/integrity/), per-file ones included, are the ones it
+would have written. This is checked against two versions of the free client,
+2025.1.14 and 2026.3.6, and no other.
 Keep another copy of anything that matters.
 :::
 
@@ -155,7 +171,8 @@ oxzed create -o archive.zed data.bin --key-size 256
 | `--password-stdin` | reads the password from standard input |
 
 Every file lands at the archive's root under its base name, so two files with
-the same name are refused. When the password is typed rather than piped, it is
+the same name are refused. The archive gets a single password access entry,
+named after `--login`. When the password is typed rather than piped, it is
 asked twice.
 
 Archives larger than 1 MiB are sealed [in 1 MiB segments](/format/integrity/),
@@ -163,8 +180,9 @@ which reproduces what ZED! FREE 2026.3.6 writes; no 2025 client was at hand to
 check it there.
 
 The default, AES-128, is the only key size the free official client produces.
-AES-256 archives are read back correctly by that client, but no AES-256 archive
-produced by an official client has been available for comparison.
+That client opens AES-256 archives written by oxzed and extracts their files,
+but no AES-256 archive produced by an official client has been available for
+comparison.
 
 ## Errors
 
@@ -183,4 +201,5 @@ with a damaged archive:
 | `orphan entry ...` / `cycle in the directory hierarchy` / `invalid entry identifier ...` | a malformed hierarchy |
 | `... already exists; use --overwrite to replace it` | extraction would replace a file |
 | `...: the stored stream does not match its seal ...` | the file's encrypted data was modified after the archive was created |
+| `unsupported access method: this access entry uses an RSA key ...` | `--login` names a certificate access; use a password access of the same archive |
 | `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` |

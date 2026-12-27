@@ -17,9 +17,10 @@
 //! set, which makes the third seal pair computable: six digests rather than
 //! four. The client does not require it, tested both ways.
 //!
-//! Not covered: AES-256 is checked by round trip only, no official client
-//! producing it being available, and access by RSA certificate is not
-//! implemented. All of it rests on one client version, ZED! FREE 2025.1.14.
+//! Not covered: access by RSA certificate is not implemented, and no AES-256
+//! archive produced by an official client was available for comparison, though
+//! the client opens and extracts ours. All of it rests on two versions of the
+//! free client, ZED! FREE 2025.1.14 and 2026.3.6.
 
 use std::io::Write;
 use std::path::Path;
@@ -503,9 +504,9 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
     for input in inputs {
         let mut file_id = [0u8; 16];
         fill(&mut file_id)?;
-        // The last byte is set to zero: the stream name is obtained by
-        // stripping trailing zeros, which keeps it under the 31-character
-        // limit of MS-CFB directory entries.
+        // The last byte is zero, as in every archive of the client: only the
+        // first fifteen name the stream, thirty hexadecimal characters, under
+        // the 31-character limit of MS-CFB directory entries.
         file_id[15] = 0;
 
         let mut iv = files_iv;

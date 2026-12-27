@@ -1,19 +1,23 @@
 ---
 title: The .zed archive format
-description: The .zed encrypted archive format of Prim'X ZED!, documented by observing the 2025 client.
+description: oxzed reads and writes the .zed encrypted archives of Prim'X ZED!, and documents the format as the official client writes it today.
 template: splash
 hero:
   title: oxzed
-  tagline: The .zed encrypted archive format of Prim'X ZED!, documented by observing the official 2025 client.
+  tagline: Read and write the .zed encrypted archives of Prim'X ZED! from the command line, with the format documented as the official client writes it today.
   # These links are relative on purpose. The site is served from a sub-path
   # (`base`, /oxzed by default), and Starlight does not prefix hero actions
   # with it. Resolved against this page, which is the base root, `usage/`
   # becomes <base>/usage/ wherever the site is deployed, including on a fork
   # under another name.
   actions:
-    - text: Install and use
-      link: usage/
+    - text: Quickstart
+      link: quickstart/
       icon: right-arrow
+    - text: Every command
+      link: usage/
+      icon: open-book
+      variant: minimal
     - text: Understand the format
       link: format/overview/
       icon: open-book
@@ -37,17 +41,19 @@ recipients: each file is encrypted with an **archive key**, which is itself
 encrypted separately for each access entry (password, RSA certificate).
 
 This documentation describes the format as it is **actually produced** by the
-ZED! 2025.1 client, and not only as described by the 2017 reverse engineering.
+ZED! FREE 2025.1.14 and 2026.3.6 clients, and not only as described by the 2017
+reverse engineering.
 Every statement rests either on a cited source or on a reproducible observation
 of the official client.
 
 <CardGrid>
 	<Card title="The format" icon="document">
 		MS-CFB container, OLEPS metadata, TLV structures, AES encryption in 512-byte
-		chunks, password access entries derived with PKCS#12.
+		chunks, password access entries derived with PKCS#12 or PBKDF2, keyed
+		integrity seals.
 	</Card>
 	<Card title="What 2017 did not say" icon="warning">
-		Seven differences between the 2017 specification and 2025 archives,
+		Seven differences between the 2017 specification and today's archives,
 		including a per-file IV, which makes the reference extractor inoperative.
 	</Card>
 	<Card title="The client" icon="laptop">
@@ -69,7 +75,13 @@ The `oxzed` tool, written in Rust, accompanies this documentation.
 | List an archive without a secret | ✅ |
 | Extract | ✅ byte-for-byte identical to the original plaintext |
 | Re-encrypt | ✅ byte-for-byte identical to the official client's streams |
-| Create an archive | ✅ opened by the official client with no alteration warning |
+| Create an archive | ✅ opened by the official client with no alteration warning, and extracted by it byte for byte |
+| Several password accesses | ✅ read; `create` writes one |
+| Access by RSA certificate | ❌ listed only; the [format is identified](/format/access/#rsa-certificate-access) |
+| Modify an existing archive | ❌ the official client can, on archives oxzed created |
+
+Checked against ZED! FREE 2025.1.14 and 2026.3.6, in both directions. No other
+version, and no paid edition, was available.
 
 {/* `href` is a component prop, not a Markdown link, so the base-links plugin
     does not see it. Relative, like the hero actions above, for the same

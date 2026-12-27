@@ -29,13 +29,14 @@ would create a licensing question for every reader for no benefit. The file is
 referenced from Beucler's page, linked above.
 
 Its **test vectors** (PKCS#12, STREAM, CTS, chunk IV) were used to validate
-each primitive independently. It clarifies a point the specification's prose
-omits: stripping trailing zero bytes from stream names.
+each primitive independently. It also shortens stream names where the
+specification's prose says nothing, by stripping trailing zero bytes; that
+turned out to be [one byte too eager](/format/encryption/#stream-name-of-a-file).
 
 :::caution[Inoperative on 2025 archives]
 `zedie.py` hard-codes the OLEPS indices (3 and 4, instead of 4 and 5) and uses
 `files_iv` without diversifying it per file. It decrypts no archive produced by
-the 2025 client. Its test vectors, however, remain correct.
+the 2025 or 2026 client. Its test vectors, however, remain correct.
 :::
 
 ## Standards
@@ -55,11 +56,13 @@ the 2025 client. Its test vectors, however, remain correct.
 
 ## The official client
 
-The observations in this documentation come from the free client:
+The observations in this documentation come from two versions of the free
+client:
 
 | edition | version | package |
 |---|---|---|
 | ZED! FREE | 2025.1, build 14 | `ZEDFREE-2025.1.14.Ubuntu22.04.amd64.deb` |
+| ZED! FREE | 2026.3, build 6 | `ZEDFREE-2026.3.6.RockyLinux9.amd64.rpm` |
 
 Publisher: Prim'X Technologies,
 [zedencrypt.com](https://www.zedencrypt.com) ·
@@ -69,11 +72,14 @@ The package is proprietary and is not redistributed with this project.
 
 ## The diagnostic tools
 
-Two examples in the repository, kept because they are how several results were
-obtained and the way to re-obtain or extend them:
+Examples and tools in the repository, kept because they are how several
+results were obtained and the way to re-obtain or extend them:
 
 | tool | role |
 |---|---|
+| `examples/seal_check.rs` | recomputes an archive's root digest and compares it with the stored one |
+| `examples/reseal.rs` | patches bytes of an archive and reseals it, so the client's reaction can be attributed to the patch and not to a broken seal |
+| `examples/tlv_tree.rs` | prints the TLV tree of the `_ctlfile` and the `_catalog` |
 | `examples/rebuild.rs` | rebuilds an archive applying **one** mutation at a time, so the client's reaction can be attributed to that single change |
 | `examples/seal_search.rs` | enumerates a space of keys, messages and constructions against the fixtures; this is what settled the [seal derivation](/format/integrity/), and it documents the space its negative results are bounded by |
 
@@ -85,10 +91,10 @@ primitives:
 | crate | role |
 |---|---|
 | `cfb` | MS-CFB reading and writing |
-| `aes`, `cbc`, `ecb` | AES and modes (RustCrypto) |
+| `aes`, `cbc` | AES and CBC (RustCrypto) |
 | `sha1`, `sha2`, `md-5` | hash functions (RustCrypto) |
 | `flate2` | zlib |
 | `zeroize` | wiping secrets from memory |
 
-Only the STREAM and CTS end-of-stream handlers, the PKCS#12 derivation and the
-OLEPS format are implemented in the project, for lack of a suitable library.
+Only the STREAM and CTS end-of-stream handlers, the PKCS#12 and PBKDF2
+derivations, HMAC and the OLEPS format are implemented in the project.

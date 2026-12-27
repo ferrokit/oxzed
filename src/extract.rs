@@ -278,9 +278,17 @@ pub fn file_stream(container: &mut Container, entry: &Entry) -> Result<Vec<u8>> 
     let name = entry
         .stream_name()
         .ok_or_else(|| Error::MalformedTlv("file_id is not 16 bytes".into()))?;
-    container
-        .read_stream(&name)?
-        .ok_or(Error::MissingStream(name))
+    if let Some(stream) = container.read_stream(&name)? {
+        return Ok(stream);
+    }
+    // Archives written by early versions of oxzed or by a `zedie.py`-like tool name the
+    // stream with every trailing zero byte stripped.
+    if let Some(legacy) = entry.legacy_stream_name() {
+        if let Some(stream) = container.read_stream(&legacy)? {
+            return Ok(stream);
+        }
+    }
+    Err(Error::MissingStream(name))
 }
 
 /// Decrypts a stored stream, the inverse of [`encrypt_stream`].

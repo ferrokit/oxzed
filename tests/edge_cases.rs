@@ -333,3 +333,30 @@ fn aes128_and_aes256_coexist() {
         let _ = std::fs::remove_file(&path);
     }
 }
+
+/// Every stream is named with the thirty characters the official client looks
+/// for, whatever the random identifier: a shorter name, as stripping trailing
+/// zero bytes gave for one identifier in 256, hides the file in the client.
+#[test]
+fn stream_names_are_thirty_characters() {
+    let path = tmp("stream-names.zed");
+    let inputs: Vec<Input> = (0..64)
+        .map(|i| Input {
+            name: format!("f{i}.txt"),
+            data: vec![b'x'; i],
+        })
+        .collect();
+    oxzed::create::create(&path, "witness", PASSWORD, &inputs).expect("creation");
+
+    let meta = oxzed::read_metadata(&path).expect("metadata");
+    let mut container = oxzed::cfb::Container::open(&path).expect("container");
+    for e in &meta.entries {
+        let name = e.stream_name().expect("stream name");
+        assert_eq!(name.len(), 30, "stream name {name}");
+        assert!(
+            container.read_stream(&name).expect("reading").is_some(),
+            "stream {name} missing"
+        );
+    }
+    let _ = std::fs::remove_file(&path);
+}

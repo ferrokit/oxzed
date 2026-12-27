@@ -8,6 +8,21 @@ An **interoperability** project: it automates access to archives whose password
 you already hold, which the official client also allows. It bypasses nothing and
 cracks nothing; everything goes through the secret.
 
+## Quickstart
+
+```sh
+cargo install --git https://github.com/AYDEV-FR/oxzed --locked
+
+oxzed create -o secret.zed -l alice report.pdf   # asks for alice's password, twice
+oxzed list secret.zed --with-names               # accounts and file names
+oxzed extract secret.zed -o out/                 # decrypts into out/
+```
+
+`secret.zed` opens in ZED! and ZED! FREE with the login `alice` and that
+password, and `extract` works the same on a container received from someone
+using ZED!. The [quickstart](doc/src/content/docs/quickstart.md) walks through
+it; [Usage](#usage) below has every option.
+
 ## Legal notice
 
 - oxzed is meant for **interoperability** with archives you own or are
@@ -30,20 +45,29 @@ The full notice is in the documentation: [`doc/src/content/docs/legal.md`](doc/s
 | `list --with-names` | ✅ real names (requires the secret) |
 | `extract` | ✅ **byte for byte identical** to the original plaintext |
 | `create` | ✅ archives the official client opens **without a warning** and extracts |
+| several password accesses | ✅ read with `--login`; `create` writes one |
+| access by RSA certificate | ❌ listed, not usable to open the archive |
+| modifying an existing archive | ❌ an archive is written once |
 
 Validated against the official client in two versions, **ZED! FREE 2025.1.14**
 and **ZED! FREE 2026.3.6**:
 
 - extraction byte for byte identical on four archives produced by the 2025
-  client and two produced by the 2026 one, which derives the key from the
+  client and five produced by the 2026 one, which derives the key from the
   password differently (PBKDF2 with HMAC-SHA-512 instead of the PKCS#12
-  method);
+  method); among them a 37-entry tree with Unicode names and an archive with
+  two password accesses;
 - our **re-encryption reproduces exactly** the streams the client wrote
   (compared at the compressed level, not at the plaintext level);
 - an archive produced by `create` **opens in the official client**, which
   decrypts its file names and **extracts its files**, byte for byte: every
   file carries the two keyed seals the client checks before extracting, and
-  `extract` checks them the same way;
+  `extract` checks them the same way. Checked on 2026.3.6 with 27 files at
+  the format's boundary sizes in AES-128 and AES-256 under both password
+  derivations, with 250 files, and with a 20 MB file;
+- every file's stream is named with the **thirty characters** the client looks
+  for. Stripping trailing zero bytes, as the 2017 extractor does, gives a
+  shorter name for one identifier in 256, and the client then hides the file;
 - the 2026 client can then **edit** such an archive, add a file, add a user,
   delete, rename, and oxzed reads the result back under either access;
 - the derivation of the `_seals` integrity digests is **identified and
@@ -64,11 +88,13 @@ and **ZED! FREE 2026.3.6**:
   Established on ZED! FREE 2025.1.14 running natively on x86-64, with an
   untouched client archive as control in the same session.
 
-What `create` does not cover: AES-256 is checked by round trip and by reading
-back in the official client, no client producing it being available; access by
-RSA certificate is not implemented. Archives **larger than 1 MiB** and the
-PBKDF2 derivation were checked against ZED! FREE 2026.3.6 only: no 2025.1.14
-client was at hand when they were worked out.
+What is not covered: access by RSA certificate is not implemented, though its
+wrapping is identified (RSA-OAEP with SHA-256); no AES-256 archive produced by
+an official client was available for comparison, the free edition writing
+AES-128 only. Archives **larger than 1 MiB**, the PBKDF2 derivation, the
+per-file seals and extraction by the client were checked against ZED! FREE
+2026.3.6 only: no 2025.1.14 client was at hand when they were worked out. No
+older version and no paid edition was tested.
 Keep another copy of anything that matters.
 
 ## Documentation
@@ -90,7 +116,11 @@ oxzed is built from source with Cargo. It needs a stable Rust toolchain
 ([rustup.rs](https://rustup.rs)); it is developed and tested with Rust 1.98.
 It has no system dependency and needs no network access at run time.
 
-From a clone of this repository:
+```sh
+cargo install --git https://github.com/AYDEV-FR/oxzed --locked
+```
+
+Or from a clone of this repository:
 
 ```sh
 cargo install --path . --locked     # installs `oxzed` into ~/.cargo/bin
@@ -113,7 +143,7 @@ oxzed <COMMAND>
 
   list     Shows an archive's metadata, without a password
   extract  Decrypts an archive into a directory
-  create   Creates an encrypted archive, EXPERIMENTAL
+  create   Creates an encrypted archive
 ```
 
 `oxzed <command> --help` describes every option.
@@ -153,13 +183,16 @@ oxzed extract archive.zed -o out/            # writes the files into out/
 oxzed extract archive.zed --dry-run          # decrypts everything, writes nothing
 oxzed extract archive.zed -o out/ -l alice   # chooses the access entry
 oxzed extract archive.zed -o out/ --overwrite  # replaces existing files
+oxzed extract archive.zed -o out/ --no-verify  # extracts despite a wrong seal
 ```
 
 `--login` is only needed when an archive has several password access entries.
 Extraction refuses entry names that would write outside the target directory,
 checks every decrypted file against the size recorded in the catalog, and
 stops rather than replace a file that already exists, unless `--overwrite` is
-given.
+given. It also checks each file's keyed seal first and stops on a mismatch, as
+the official client does: the archive was modified after its creation.
+`--no-verify` turns that into a warning.
 
 | error message | meaning |
 |---|---|
@@ -171,6 +204,8 @@ given.
 | `unsupported value for ..., unknown format version` | a format variant this tool does not know |
 | `dangerous file name in the archive ...` | an entry name that would escape the target directory |
 | `... already exists; use --overwrite to replace it` | extraction would replace a file |
+| `...: the stored stream does not match its seal ...` | the file's encrypted data was modified after the archive was created |
+| `unsupported access method: this access entry uses an RSA key ...` | `--login` names a certificate access |
 | `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` |
 | `invalid entry identifier in the catalog ...` | a malformed hierarchy: shared or missing identifiers |
 
@@ -182,7 +217,7 @@ oxzed create -o archive.zed data.bin --key-size 256
 oxzed create -o archive.zed data.bin --kdf pbkdf2-sha512
 
 # All six integrity seals, by copying the watermark property set from one of
-# your own archives; add --seal-stream to also emit the seal stream.
+# your own archives.
 oxzed create -o archive.zed data.bin --template reference.zed
 ```
 
@@ -235,7 +270,7 @@ Note: properties not documented by the 2017 specification: _seals
 ## What the format holds in store
 
 The [reverse-engineered 2017 specification](references/zed.md) remains reliable
-on the structure, but 2025 archives depart from it on seven points, all
+on the structure, but 2025 and 2026 archives depart from it on seven points, all
 documented and **established by observation**:
 
 | divergence | consequence |
@@ -265,9 +300,9 @@ documented and **established by observation**:
 
 ## Tests
 
-95 tests, including:
+97 tests, including:
 
-- **differential** tests against four archives from the 2025 client and two
+- **differential** tests against four archives from the 2025 client and five
   from the 2026 one, byte for byte, including the six `_seals` digests of each,
   the root digest of a three-segment container, and both per-file seals of
   every file the 2026 client wrote;
@@ -306,11 +341,9 @@ redistributed here under its own terms by accident:
   permitted provided the copyright notice and that notice are preserved;
 - **`zedie.py`**, the reference extractor by Loic Dachary, 2017, published
   under the GPL-3.0-or-later. It is **not** redistributed here. Its unit tests
-  supplied several of the vectors this code is checked against, and reading it
-  resolved a point the specification's prose leaves out, the stripping of
-  trailing zero bytes from stream names. Both are facts about the format, not
-  code: oxzed is an independent implementation in Rust, and nothing in it is
-  copied from that file.
+  supplied several of the vectors this code is checked against. These are
+  facts about the format, not code: oxzed is an independent implementation in
+  Rust, and nothing in it is copied from that file.
 
 A file format is not copyrightable, and neither are test vectors. The credit
 above is owed all the same, because without those two documents this project

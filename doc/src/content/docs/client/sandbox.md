@@ -1,21 +1,33 @@
 ---
 title: The sandbox
-description: Running and driving the official Linux client in an isolated container, under emulation.
+description: Running and driving the official Linux client in an isolated container, cut off from the network.
 ---
 
-The client is a **Linux x86-64** binary. On an Apple Silicon Mac, it runs under
-emulation in an Ubuntu 22.04 container, **cut off from the network**. Nothing
-runs on the host.
+The client is a **Linux x86-64** binary. It runs in a container, **cut off
+from the network**: natively on an x86-64 Linux host, under emulation on an
+Apple Silicon Mac. Nothing runs on the host.
 
-The setup is fully scripted in the repository's `tools/` folder:
+The setup is fully scripted in the repository's `tools/` folder, for `podman`
+or `docker`:
 
 ```sh
 tools/sandbox-setup.sh
 ```
 
-The script creates the `zedrecon` container, installs Qt, the graphical stack,
-accessibility and the client, removes the container from the network, and
-prints a final status.
+The script takes the client package from `sandbox/`, which is not versioned,
+and the container's distribution follows it: Ubuntu 22.04 for the `.deb`,
+Rocky Linux 9 for the `.rpm`. It creates the `zedrecon` container, installs
+Qt, the graphical stack, accessibility and the client, then rebuilds the
+container from its own snapshot with `--network none`, and prints a final
+status.
+
+Three scripts then drive the client; `tools/README.md` describes them:
+
+| script | role |
+|---|---|
+| `tools/zed-open.sh` | opens an archive in the client and prints its verdict: accepted silently, alteration warning, or refused |
+| `tools/zed-create.sh` | creates an archive through the client's interface |
+| `tools/zed_drive.py` | reads and clicks the client's widgets, see [the driver](#the-driver) |
 
 ## The stack
 
@@ -52,9 +64,10 @@ displayed black.
 ### Dialog boxes do not paint
 
 Even with all of the above, **dialogs stay empty**: black without a compositor,
-transparent with one. Ruled out: missing window manager, missing compositor,
-off-screen rendering, software OpenGL and Qt's SIMD code paths. The likely cause
-is Qt widget rendering under qemu emulation.
+transparent with one, under emulation. Ruled out: missing window manager,
+missing compositor, off-screen rendering, software OpenGL and Qt's SIMD code
+paths. The likely cause is Qt widget rendering under qemu emulation; on a
+native x86-64 host they paint normally.
 
 :::tip[The solution: accessibility]
 Started with `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`, the client exposes its widget
@@ -66,6 +79,11 @@ pixel.
 The main window, on the other hand, paints correctly: screenshots for it,
 AT-SPI for dialogs. Toolbar buttons are hand-drawn and missing from the
 accessibility tree: for them, coordinates and `xdotool`.
+
+Two habits of the 2026.3.6 interface matter when scripting it: the file list
+loads **100 entries at a time**, so it must be scrolled to its end before
+"select all" means all; and a change is only committed to the archive when
+its **tab is closed**.
 
 ## The driver
 
@@ -83,8 +101,10 @@ a sign of a failed input.
 
 ## Confinement
 
-The container is **removed from the network**: no DNS resolution and no
-outgoing connection. The client works perfectly this way; it opens and decrypts
+The container has **no network**: no DNS resolution and no outgoing
+connection. It is rebuilt with `--network none` rather than disconnected,
+because a rootless podman container has no named network to leave and stayed
+online. The client works perfectly this way; it opens and decrypts
 archives offline.
 
 ## After a restart
@@ -93,7 +113,7 @@ Only a container's file system persists; its background processes die. Restart
 the graphical stack:
 
 ```sh
-docker start zedrecon && docker exec -d zedrecon /usr/local/bin/xstart
+podman start zedrecon && podman exec -d zedrecon /usr/local/bin/xstart
 ```
 
 On macOS with podman, the virtual machine hosting the containers also stops

@@ -3,8 +3,8 @@ title: Validation method
 description: How each statement in this documentation was established against the official client.
 ---
 
-The 2017 specification was a solid base, but seven years separate its archives
-from those of the 2025 client. The rule followed here: **no constant is
+The 2017 specification was a solid base, but years separate its archives
+from those of the 2025 and 2026 clients. The rule followed here: **no constant is
 invented**. Each one comes from a cited source or from an observation of the
 official client, used as an **oracle**.
 
@@ -85,6 +85,20 @@ whose positive results need no further confirmation. Its negative results are
 weaker: they say a value is outside the space explored, nothing more, so the
 tool documents that space.
 
+### Going all the way through the interface
+
+Opening an archive is not using it. The criterion had been "the client
+opens it without a warning", and two defects lived behind it:
+
+- the per-file seals were random, so the client opened oxzed's archives and
+  **refused to extract** their files;
+- one file in 256 had a [stream name](/format/encryption/#stream-name-of-a-file)
+  two characters short, so the client **did not show it**.
+
+Both were found the same way: have the client extract everything, and compare
+with the originals, file by file. The count of files is part of the
+comparison.
+
 ### Comparing two oracle archives
 
 Have the client produce two archives that differ by a single parameter. Whatever
@@ -96,17 +110,21 @@ not.
 
 | result | level |
 |---|---|
-| extraction of client archives | byte-for-byte identical, on four archives |
+| extraction of client archives | byte-for-byte identical, on four archives of 2025.1.14 and five of 2026.3.6, a 37-entry tree with Unicode names among them |
 | re-encryption | byte-for-byte identical to the client's streams |
 | AES-128 | validated in both directions |
-| AES-256 reading | names decrypted by the FREE client |
-| AES-256 writing | round trip only: no AES-256 archive from an official client |
+| AES-256 | written by oxzed, opened and **extracted byte for byte** by 2026.3.6; no AES-256 archive from an official client |
+| PKCS#12 SHA-256 and PBKDF2 HMAC-SHA-512 | both read from the client's archives, both written and accepted by 2026.3.6 |
 | archives created by oxzed | **accepted by the client with no alteration warning**, reproduced, with an untouched client archive as control in the same session |
+| files of archives created by oxzed | **extracted by 2026.3.6, byte for byte**: 27 boundary files in four key and derivation combinations, 250 files, a 20 MB file |
 | `_seals` derivation | reproduces the client's digests on four archives |
 | seal stream layout | reproduced byte for byte, root digest excepted |
-| seal stream root digest | reproduced, and verified on four archives |
+| seal stream root digest | reproduced, and verified on four archives of 2025.1.14 and, in 1 MiB segments, on those of 2026.3.6 |
+| per-file seals | reproduce both values on 38 files of five archives of 2026.3.6; not re-verified on 2025.1.14 |
+| stream names | thirty characters whatever the identifier: shown by 2026.3.6 on two archives differing by the name alone |
 | scope of the alteration check | the **physical file**: single-byte changes in dead space trigger it |
-| read-write vs read-only | inferred from the absence of the alteration warning, the client's own stated trigger; no write was exercised through its interface |
-| RSA certificate access | 2017 specification only, not re-validated |
+| read-write | exercised in 2026.3.6 on an oxzed archive: add a file, add a user, delete, rename, then read back by oxzed under both accesses |
+| several password accesses | two, written by 2026.3.6, each opens in oxzed |
+| RSA certificate access | wrapping identified on one archive of 2026.3.6, RSA-OAEP with SHA-256; not implemented in oxzed |
 | STREAM mode (103) | 2017 test vectors; never observed on a real archive |
 | SHA-1 (`pkcs12_hashfunc` = 21) | 2017 test vectors; never observed on a real archive |
