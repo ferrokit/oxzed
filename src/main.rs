@@ -10,7 +10,43 @@ use clap::Parser;
 use oxzed::meta::{AccessKind, Metadata};
 use zeroize::Zeroizing;
 
+/// Set when standard output refused a line for a reason other than its
+/// reader going away.
+static OUTPUT_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Prints a line to standard output without ever panicking.
+///
+/// `println!` panics when the line cannot be written, which `oxzed list
+/// a.zed | head` triggers as soon as `head` has read enough. A reader that
+/// went away is not an error: the command carries on, so that a change
+/// under way is still completed. Any other failure is reported once the
+/// command is done.
+fn print_line(args: std::fmt::Arguments) {
+    let mut stdout = std::io::stdout().lock();
+    if let Err(e) = stdout
+        .write_fmt(args)
+        .and_then(|()| stdout.write_all(b"\n"))
+    {
+        if e.kind() != std::io::ErrorKind::BrokenPipe {
+            OUTPUT_FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+}
+
+macro_rules! out {
+    () => { print_line(format_args!("")) };
+    ($($arg:tt)*) => { print_line(format_args!($($arg)*)) };
+}
+
 fn main() -> Result<()> {
+    run()?;
+    if OUTPUT_FAILED.load(std::sync::atomic::Ordering::Relaxed) {
+        anyhow::bail!("the command completed, but its output could not be written");
+    }
+    Ok(())
+}
+
+fn run() -> Result<()> {
     match cli::Cli::parse().command {
         cli::Command::List {
             archive,
@@ -116,6 +152,16 @@ fn create(
 ) -> Result<()> {
     // Checked before anything is asked or read: `-o` given a file that
     // matters, one of the inputs included, must not cost that file.
+    let same = |p: &PathBuf| match (fs::canonicalize(p), fs::canonicalize(output)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if files.iter().any(same) {
+        anyhow::bail!(
+            "{} is one of the files to encrypt: it cannot also be the archive",
+            output.display()
+        );
+    }
     if !overwrite && output.symlink_metadata().is_ok() {
         anyhow::bail!(
             "{} already exists; use --overwrite to replace it",
@@ -169,7 +215,7 @@ fn create(
     oxzed::create::create_full(output, &password, &inputs, &opts)
         .with_context(|| format!("creating {}", output.display()))?;
 
-    println!(
+    out!(
         "Archive written: {} ({}, {} seal pairs{})",
         output.display(),
         count(inputs.len(), "file", "files"),
@@ -234,13 +280,13 @@ fn add(
     oxzed::edit::add_files(archive, login, &password, &inputs)
         .with_context(|| format!("adding to {}", archive.display()))?;
     for input in &inputs {
-        println!(
+        out!(
             "  added  {} ({} bytes)",
             printable(&input.name),
             input.data.len()
         );
     }
-    println!(
+    out!(
         "Archive updated: {} ({} added)",
         archive.display(),
         count(inputs.len(), "file", "files")
@@ -259,9 +305,9 @@ fn rm(
     let removed = oxzed::edit::remove_files(archive, login, &password, names)
         .with_context(|| format!("removing from {}", archive.display()))?;
     for name in &removed {
-        println!("  removed  {}", printable(name));
+        out!("  removed  {}", printable(name));
     }
-    println!(
+    out!(
         "Archive updated: {} ({} removed)",
         archive.display(),
         count(removed.len(), "file", "files")
@@ -283,7 +329,7 @@ fn add_user(
     )?;
     oxzed::edit::add_password_access(archive, login, &password, new_login, &new_password)
         .with_context(|| format!("adding an access to {}", archive.display()))?;
-    println!(
+    out!(
         "Archive updated: {} (access {} added)",
         archive.display(),
         printable(new_login)
@@ -332,7 +378,7 @@ fn rm_user(
     let password = read_password(password_src)?;
     oxzed::edit::remove_access(archive, login, &password, doomed)
         .with_context(|| format!("removing an access from {}", archive.display()))?;
-    println!(
+    out!(
         "Archive updated: {} (access {} removed)",
         archive.display(),
         printable(doomed)
@@ -346,7 +392,7 @@ fn passwd(archive: &Path, login: Option<&str>, password_src: &cli::PasswordSourc
     let new_password = read_confirmed_password(password_src, "New password: ")?;
     oxzed::edit::change_password(archive, login, &password, &new_password)
         .with_context(|| format!("changing a password of {}", archive.display()))?;
-    println!("Archive updated: {} (password changed)", archive.display());
+    out!("Archive updated: {} (password changed)", archive.display());
     Ok(())
 }
 
@@ -433,7 +479,12 @@ fn extract(
         }
     }
 
-    let mut container = oxzed::cfb::Container::open(path)?;
+    let mut container = oxzed::cfb::Container::open(path).with_context(|| {
+        format!(
+            "reading {}: the file is truncated or damaged",
+            path.display()
+        )
+    })?;
 
     // Topological order: every parent is created before its children,
     // including nested directories.
@@ -490,7 +541,7 @@ fn extract(
                 fs::create_dir_all(&dest)
                     .with_context(|| format!("creating {}", dest.display()))?;
             }
-            println!("  dir    {}", dest.display());
+            out!("  dir    {}", dest.display());
             continue;
         }
 
@@ -558,6 +609,15 @@ fn extract(
             let mut options = fs::OpenOptions::new();
             options.write(true);
             if overwrite {
+                // A link planted at the destination is replaced, not
+                // followed: nothing is written outside the directory.
+                if dest
+                    .symlink_metadata()
+                    .is_ok_and(|m| m.file_type().is_symlink())
+                {
+                    fs::remove_file(&dest)
+                        .with_context(|| format!("replacing {}", dest.display()))?;
+                }
                 options.create(true).truncate(true);
             } else {
                 options.create_new(true);
@@ -576,16 +636,23 @@ fn extract(
                 .with_context(|| format!("writing {}", dest.display()))?;
             // The date the archive recorded for the file, as the client
             // restores it. Failing to set it is not failing to extract.
-            if let Some(t) = entry.last_write.and_then(|t| u64::try_from(t).ok()) {
-                let when = std::time::UNIX_EPOCH + std::time::Duration::from_secs(t);
-                let _ = file.set_modified(when);
+            if let Some(t) = entry.last_write {
+                let span = std::time::Duration::from_secs(t.unsigned_abs());
+                let when = if t >= 0 {
+                    std::time::UNIX_EPOCH.checked_add(span)
+                } else {
+                    std::time::UNIX_EPOCH.checked_sub(span)
+                };
+                if let Some(when) = when {
+                    let _ = file.set_modified(when);
+                }
             }
         }
-        println!("  file   {} ({} bytes)", dest.display(), data.len());
+        out!("  file   {} ({} bytes)", dest.display(), data.len());
     }
 
     if dry_run {
-        println!("\n(dry run: nothing was written)");
+        out!("\n(dry run: nothing was written)");
     }
     Ok(())
 }
@@ -621,39 +688,39 @@ fn list(
 }
 
 fn print_archive(m: &Metadata) {
-    println!("Archive");
+    out!("Archive");
     if let Some(name) = &m.global.archive_pathname {
-        println!("  original name       : {}", printable(name));
+        out!("  original name       : {}", printable(name));
     }
     if let Some(app) = &m.extra.created_with {
-        println!("  created with        : {}", printable(app));
+        out!("  created with        : {}", printable(app));
     }
     if let Some(t) = m.extra.creation_time {
-        println!("  created on          : {}", fmt_time(t));
+        out!("  created on          : {}", fmt_time(t));
     }
 
     match m.global.mode {
-        Some(mode) => println!(
+        Some(mode) => out!(
             "  encryption          : {} / AES-{} bits",
             mode.label(),
             m.global.strength_bytes * 8
         ),
         // Show the raw code: it is the useful piece of information to diagnose
         // a newer format version.
-        None => println!(
+        None => out!(
             "  encryption          : unknown mode (code {}) / AES-{} bits",
             m.global.mode_code,
             m.global.strength_bytes * 8
         ),
     }
-    println!(
+    out!(
         "  global IV           : {}",
         hex::encode(&m.global.files_iv)
     );
 }
 
 fn print_access(m: &Metadata) {
-    println!("\nAccess entries ({})", m.access.len());
+    out!("\nAccess entries ({})", m.access.len());
     for a in &m.access {
         let mut tags = Vec::new();
         if a.is_admin {
@@ -683,8 +750,8 @@ fn print_access(m: &Metadata) {
                     (None, Some(c)) => format!("unknown (code {c})"),
                     (None, None) => "unspecified".to_string(),
                 };
-                println!("  password · {}{suffix}", printable(&a.login));
-                println!(
+                out!("  password · {}{suffix}", printable(&a.login));
+                out!(
                     "      {h} derivation · PBE {} iter. ({}-byte salt) · PBA {} iter. ({}-byte salt)",
                     opt(*pbe_iter),
                     pbe_salt.len(),
@@ -693,12 +760,12 @@ fn print_access(m: &Metadata) {
                 );
             }
             AccessKind::Rsa { certificate } => {
-                println!("  RSA certificate · {}{suffix}", printable(&a.login));
-                println!("      {}-byte X509 certificate", certificate.len());
+                out!("  RSA certificate · {}{suffix}", printable(&a.login));
+                out!("      {}-byte X509 certificate", certificate.len());
             }
         }
         if let Some(t) = a.creation_time {
-            println!("      added on {}", fmt_time(t));
+            out!("      added on {}", fmt_time(t));
         }
     }
 }
@@ -715,16 +782,16 @@ fn count(n: usize, one: &str, many: &str) -> String {
 fn print_entries(m: &Metadata, verbose: bool, key: Option<&[u8]>) -> Result<()> {
     let dirs = m.entries.iter().filter(|e| e.is_dir).count();
     let files = m.entries.len() - dirs;
-    println!(
+    out!(
         "\nContent ({}: {}, {})",
         count(m.entries.len(), "entry", "entries"),
         count(files, "file", "files"),
         count(dirs, "directory", "directories")
     );
     if key.is_none() {
-        println!("  Half-anonymized names: real names require the secret (--with-names).");
+        out!("  Half-anonymized names: real names require the secret (--with-names).");
     }
-    println!();
+    out!();
 
     // The topological order validates the hierarchy (orphans, cycles); the
     // display itself uses a recursive descent to get the indentation.
@@ -766,14 +833,14 @@ fn print_level(
         let name = printable(&name);
         let indent = "  ".repeat(depth + 1);
         if e.is_dir {
-            println!("{indent}{name}/");
+            out!("{indent}{name}/");
         } else {
             let size = e.size.map_or_else(|| "-".into(), |s| s.to_string());
             let date = e.last_write.map(fmt_time).unwrap_or_default();
-            println!("{indent}{name:<34} {size:>10}  {date}");
+            out!("{indent}{name:<34} {size:>10}  {date}");
         }
         if verbose {
-            println!(
+            out!(
                 "{indent}    id={} stream={}",
                 hex::encode(&e.file_id),
                 e.stream_name().unwrap_or_else(|| "(invalid id)".into())
@@ -803,7 +870,7 @@ fn warn_unknown_properties(m: &Metadata) {
         .collect();
     let unknown: Vec<String> = unknown.into_iter().map(printable).collect();
     if !unknown.is_empty() {
-        println!(
+        out!(
             "\nNote: this archive holds metadata oxzed does not know: {}",
             unknown.join(", ")
         );
@@ -812,10 +879,10 @@ fn warn_unknown_properties(m: &Metadata) {
 
 fn print_streams(path: &Path) -> Result<()> {
     let container = oxzed::cfb::Container::open(path)?;
-    println!("\nMS-CFB streams");
+    out!("\nMS-CFB streams");
     for (name, len) in container.stream_names() {
         let shown = printable(&name);
-        println!("  {shown:<40} {len:>8} B");
+        out!("  {shown:<40} {len:>8} B");
     }
     Ok(())
 }

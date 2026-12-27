@@ -103,7 +103,7 @@ oxzed <COMMAND>
 
 The password is never a command-line argument, where it would be visible
 to other processes and kept in the shell history. It is either prompted for
-interactively, or read from the first line of standard input with
+interactively, or read from standard input, one line per password asked, with
 `--password-stdin`:
 
 ```sh
@@ -148,7 +148,7 @@ too: if it is not as its last writer sealed it, a warning says so.
 
 Each failure has its own message, so that a wrong password is never confused
 with a damaged archive; the
-[usage page](doc/src/content/docs/usage.md#errors) lists them all.
+[usage page](doc/src/content/docs/usage.md#errors) lists the ones a user meets.
 
 ### Create
 
@@ -339,7 +339,7 @@ documented and **established by observation**:
 
 ## Tests
 
-116 tests, including:
+118 tests, including:
 
 - **differential** tests against four archives from the 2025 client and five
   from the 2026 one, byte for byte, including the six `_seals` digests of each,

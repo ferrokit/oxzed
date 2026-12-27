@@ -96,9 +96,12 @@ nothing cannot produce an unprotected archive.
 
 Results go to standard output, warnings and errors to standard error. The
 exit status is `0` on success, `1` when the command failed, `2` when the
-command line itself is wrong. An error is printed as `Error:`, often followed
-by `Caused by:` and the reason; the reasons are listed
-[below](#errors).
+command line itself is wrong (that one is printed as `error:`, with the
+usage). Any other error is printed as `Error:`, often followed by
+`Caused by:` and the reason; the reasons are listed [below](#errors).
+
+Output cut short by its reader, as in `oxzed list archive.zed | head`, is not
+an error: the command carries on and what it was doing is completed.
 
 Keys and passwords are wiped from memory once used.
 
@@ -173,15 +176,18 @@ creation by someone without the secret. `--no-verify` turns that into a
 warning; what was damaged may then fail to decrypt or decompress all the same.
 
 The archive as a whole is checked too, as the client does when it opens one:
-if the file is not byte for byte as its last writer sealed it, `extract`
+if the file is not as its last writer sealed it, `extract`
 prints a warning and goes on, since each file's own seal says whether that
-file can be trusted. The client would open such an archive read-only.
+file can be trusted. The client would open such an archive read-only. Two
+things escape this check by construction: the few bytes where the seal
+stream stores its own digest, and an archive written without a seal stream.
 
 Extraction recreates the directory hierarchy, refuses entry names that would
 write outside the target directory, and checks every decrypted file against the
 size recorded in the catalog. It refuses to replace a file that already
 exists, unless `--overwrite` is given: every destination is looked at first,
-so a conflict stops the extraction before anything is written.
+so a file in the way stops the extraction before anything is written. With
+`--overwrite`, a symbolic link in the way is replaced, not followed.
 
 Each extracted file gets the modification date the archive recorded for it,
 the one `list` shows, as the client does. Directories are dated from the
@@ -221,7 +227,8 @@ So is a name that could not be extracted again: one holding `/`, `\` or a
 control character, `.` or `..`, or one starting like a Windows drive (`C:`).
 Each file is recorded with its own modification date, as the client does.
 Files are
-read into memory whole: count on about twice the size of the largest one.
+read into memory whole: `create`, `add` and `extract` need about four times
+the size of the largest file.
 
 The archive gets a single password access entry,
 named after `--login`. When the password is typed rather than piped, it is
@@ -259,8 +266,7 @@ oxzed passwd archive.zed -l alice             # changes alice's password
   already used there is refused: nothing is replaced. To replace a file,
   `rm` it first.
 - **`rm`** names each file by its exact path inside the archive, as
-  `list --with-names` shows it: case matters, and there is no leading `./` or
-  `/`. Directories are not removed. If one name matches nothing, nothing is
+  `list --with-names` shows it; case matters. Directories are not removed. If one name matches nothing, nothing is
   removed. The last file can be removed; the archive is then empty.
 - **`add-user`** asks for the archive's password, then for the new one, twice.
   With `--password-stdin` they are the first and second lines of standard
@@ -333,6 +339,7 @@ with a damaged archive:
 | `wrong password` | the password verifier did not match |
 | `no access entry for user "..." in this archive` | `--login` names an entry the archive does not have |
 | `several password access entries (...); use --login` | the archive has several; choose one. Said before any password is asked |
+| `the two passwords differ; nothing was written` | the confirmation typed at the prompt was not the same |
 | `no password on standard input: one line is expected per password` | `--password-stdin` met the end of its input |
 | `an empty password is refused; nothing was written` | `create`, `add-user` or `passwd` was given an empty new password |
 | `reading the password at the terminal (without one, use --password-stdin)` | there is no terminal to prompt on |
@@ -342,6 +349,9 @@ with a damaged archive:
 | `dangerous file name in the archive ...` | an entry name that would escape the target directory |
 | `orphan entry ...` / `cycle in the directory hierarchy` / `invalid entry identifier ...` | a malformed hierarchy |
 | `... already exists; use --overwrite to replace it` | `extract` would replace a file, or `create` its output |
+| `... is one of the files to encrypt ...` / `... cannot be added to itself` | the archive was named among its own inputs |
+| `reading ...: the file is truncated or damaged`, `malformed TLV structure`, `stream ... missing from the container`, `zlib decompression: ...`, `N bytes decrypted, M declared by the catalog` | the archive is damaged; `list` may still show what it held |
+| `the command completed, but its output could not be written` | standard output failed, a full disk for instance; the work itself was done |
 | `"..." cannot be stored in an archive: ...` | `create` or `add` was given a file whose name could not be extracted again |
 | `... is a directory: give the files themselves ...` | `create` or `add` was given a directory |
 | `invalid login "...": ...` | `create --login` or `add-user` was given an empty login, or one with control characters |

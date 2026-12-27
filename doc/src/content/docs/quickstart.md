@@ -134,8 +134,8 @@ has several accounts, say which one is yours:
 oxzed extract received.zed -o out/ -l alice
 ```
 
-`extract` never replaces a file that exists in the destination: it stops
-before writing anything.
+`extract` refuses to replace a file that exists in the destination, and stops
+before writing anything; `--overwrite` allows it.
 
 ## 5. Add an account
 

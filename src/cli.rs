@@ -62,7 +62,8 @@ pub enum Command {
 
         /// Replaces files that already exist in the destination.
         ///
-        /// Without it, extraction stops at the first file it would overwrite.
+        /// Without it, a file that exists stops the extraction before
+        /// anything is written.
         #[arg(long)]
         overwrite: bool,
 

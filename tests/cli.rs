@@ -320,7 +320,7 @@ fn create_does_not_overwrite_unless_asked() {
 
     let out = oxzed(&["create", "-o", p, p, "--password-stdin"]);
     assert!(!out.status.success());
-    assert!(text(&out.stderr).contains("already exists; use --overwrite"));
+    assert!(text(&out.stderr).contains("cannot also be the archive"));
     assert_eq!(std::fs::read(&precious).expect("reading"), b"PRECIOUS");
 
     let archive = d.join("a.zed");
@@ -627,4 +627,94 @@ fn modifications_do_not_overlap_and_clean_up() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     assert!(!stale.exists());
     assert!(alive.exists());
+}
+
+/// A reader that goes away, as `head` does, must not make oxzed panic, nor
+/// turn a completed command into a failure; an output that cannot be
+/// written at all is an error, said plainly.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_closed_or_full_output_does_not_panic() {
+    let d = dir("closed-output");
+    let file = d.join("f.txt");
+    std::fs::write(&file, b"x").expect("writing");
+    let archive = d.join("a.zed");
+    let a = archive.to_str().expect("path");
+    assert!(oxzed(&[
+        "create",
+        "-o",
+        a,
+        file.to_str().expect("path"),
+        "--password-stdin"
+    ])
+    .status
+    .success());
+
+    // The key derivation takes long enough for `true` to be gone before
+    // the first line is printed.
+    let script = format!(
+        "printf '%s\\n' '{PASSWORD}' | '{}' list '{a}' --with-names --password-stdin | true; \
+         exit ${{PIPESTATUS[0]}}",
+        env!("CARGO_BIN_EXE_oxzed")
+    );
+    let out = Command::new("bash")
+        .args(["-c", &script])
+        .output()
+        .expect("bash");
+    assert!(
+        !text(&out.stderr).contains("panicked"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+
+    let full = std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/full")
+        .expect("/dev/full");
+    let out = Command::new(env!("CARGO_BIN_EXE_oxzed"))
+        .args(["list", a])
+        .stdout(full)
+        .stderr(Stdio::piped())
+        .output()
+        .expect("oxzed");
+    assert!(!text(&out.stderr).contains("panicked"));
+    assert_eq!(out.status.code(), Some(1));
+    assert!(text(&out.stderr).contains("its output could not be written"));
+}
+
+/// `--overwrite` does not let `create` replace one of its own inputs, nor
+/// `extract` write through a symbolic link left in the destination.
+#[cfg(unix)]
+#[test]
+fn overwrite_stays_within_bounds() {
+    let d = dir("overwrite-bounds");
+    let file = d.join("f.txt");
+    std::fs::write(&file, b"content").expect("writing");
+    let f = file.to_str().expect("path");
+
+    let out = oxzed(&["create", "-o", f, f, "--overwrite", "--password-stdin"]);
+    assert!(!out.status.success());
+    assert!(text(&out.stderr).contains("cannot also be the archive"));
+    assert_eq!(std::fs::read(&file).expect("reading"), b"content");
+
+    let archive = d.join("a.zed");
+    let a = archive.to_str().expect("path");
+    assert!(oxzed(&["create", "-o", a, f, "--password-stdin"])
+        .status
+        .success());
+    let outside = d.join("outside.txt");
+    std::fs::write(&outside, b"mine").expect("writing");
+    let out_dir = d.join("out");
+    std::fs::create_dir(&out_dir).expect("directory");
+    std::os::unix::fs::symlink(&outside, out_dir.join("f.txt")).expect("symlink");
+
+    let o = out_dir.to_str().expect("path");
+    let out = oxzed(&["extract", a, "-o", o, "--overwrite", "--password-stdin"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(std::fs::read(&outside).expect("reading"), b"mine");
+    assert_eq!(
+        std::fs::read(out_dir.join("f.txt")).expect("reading"),
+        b"content"
+    );
 }
