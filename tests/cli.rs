@@ -718,3 +718,43 @@ fn overwrite_stays_within_bounds() {
         b"content"
     );
 }
+
+/// A wrong current password is refused as soon as it is given: `passwd` and
+/// `add-user` do not ask for the new one first.
+#[test]
+fn the_current_password_is_checked_before_a_new_one_is_asked() {
+    let d = dir("password-first");
+    let file = d.join("f.txt");
+    std::fs::write(&file, b"x").expect("writing");
+    let archive = d.join("a.zed");
+    let a = archive.to_str().expect("path");
+    assert!(oxzed(&[
+        "create",
+        "-o",
+        a,
+        file.to_str().expect("path"),
+        "--password-stdin"
+    ])
+    .status
+    .success());
+    let before = std::fs::read(&archive).expect("reading");
+
+    // Only the wrong password is supplied: reaching for a second line would
+    // fail with "no password on standard input" instead.
+    for args in [
+        vec!["add-user", a, "bob", "--password-stdin"],
+        vec!["passwd", a, "--password-stdin"],
+    ] {
+        let out = oxzed_with(&args, b"not-the-password\n");
+        assert!(!out.status.success(), "{args:?}");
+        let err = text(&out.stderr);
+        assert!(err.contains("wrong password"), "{args:?}: {err}");
+        assert!(!err.contains("standard input"), "{args:?}: {err}");
+    }
+    assert_eq!(std::fs::read(&archive).expect("reading"), before);
+
+    // The option that wrote an archive the client flags is gone.
+    let out = oxzed(&["create", "-o", a, "--overwrite", "--no-seal-stream", "x"]);
+    assert!(!out.status.success());
+    assert_eq!(std::fs::read(&archive).expect("reading"), before);
+}

@@ -180,7 +180,8 @@ if the file is not as its last writer sealed it, `extract`
 prints a warning and goes on, since each file's own seal says whether that
 file can be trusted. The client would open such an archive read-only. Two
 things escape this check by construction: the few bytes where the seal
-stream stores its own digest, and an archive written without a seal stream.
+stream stores its own digest, and an archive that has no seal stream at all,
+which oxzed never writes.
 
 Extraction recreates the directory hierarchy, refuses entry names that would
 write outside the target directory, and checks every decrypted file against the
@@ -218,7 +219,6 @@ oxzed create -o archive.zed data.bin --key-size 256
 | `--key-size <128\|256>` | AES key size; default 128 |
 | `--kdf <pkcs12-sha256\|pbkdf2-sha512>` | password derivation; the default, `pkcs12-sha256`, is what the 2025 client writes and the 2026 one still reads, `pbkdf2-sha512` is what the 2026 client writes |
 | `--template <ARCHIVE>` | copies the auxiliary property set from an archive **the official client wrote** (oxzed's own have none), so that all six [seal digests](/format/integrity/) are emitted rather than four; not needed for the client to accept the archive |
-| `--no-seal-stream` | omits the seal stream; the client then reports an alteration and opens the archive read-only |
 | `--password-stdin` | reads the password from standard input |
 
 Every file lands at the archive's root under its base name, so two files with
