@@ -758,3 +758,22 @@ fn the_current_password_is_checked_before_a_new_one_is_asked() {
     assert!(!out.status.success());
     assert_eq!(std::fs::read(&archive).expect("reading"), before);
 }
+
+/// `oxzed` alone shows the padlock above the commands, without colour
+/// codes when its output is not a terminal, and stays a usage error.
+#[test]
+fn the_bare_command_shows_the_padlock_and_the_commands() {
+    let out = oxzed(&[]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    let err = text(&out.stderr);
+    assert!(err.contains(".-^-^-^-."), "{err}");
+    assert!(err.contains(concat!("oxzed ", env!("CARGO_PKG_VERSION"))));
+    assert!(err.contains("Usage: oxzed <COMMAND>"), "{err}");
+    assert!(!err.contains('\x1b'), "{err}");
+
+    // Asking for help is not the bare command: no padlock there.
+    let out = oxzed(&["--help"]);
+    assert!(out.status.success());
+    assert!(!text(&out.stdout).contains(".-^-^-^-."));
+}
