@@ -76,9 +76,11 @@ The `oxzed` tool, written in Rust, accompanies this documentation.
 | Extract | ✅ byte-for-byte identical to the original plaintext |
 | Re-encrypt | ✅ byte-for-byte identical to the official client's streams |
 | Create an archive | ✅ opened by the official client with no alteration warning, and extracted by it byte for byte |
-| Several password accesses | ✅ read; `create` writes one |
+| Several password accesses | ✅ read; `create` writes one, `add-user` adds more |
 | Access by RSA certificate | ❌ listed only; the [format is identified](/format/access/#rsa-certificate-access) |
-| Modify an existing archive | ❌ the official client can, on archives oxzed created |
+| Add and remove files in an existing archive | ✅ on archives of oxzed and of the official client, which opens the result with no alteration warning |
+| Add a password access to an existing archive | ✅ the added user opens it in the official client |
+| Remove an access, change a password, create directories | ❌ not in oxzed; the official client does it, on archives oxzed created too |
 
 Checked against ZED! FREE 2025.1.14 and 2026.3.6, in both directions. No other
 version, and no paid edition, was available.

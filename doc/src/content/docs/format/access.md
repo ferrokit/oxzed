@@ -194,10 +194,11 @@ had been tried over the **objects**. It covers their SHA-256 instead. The
 hypothesis was right and the test one indirection short: when a construction is
 nearly certain, vary its framing before abandoning it.
 
-Knowing the key's purpose does not, however, make an archive acceptable to the
-client: the alteration check covers
-[the physical file](/format/integrity/#what-the-check-covers), beyond
-anything the seals protect.
+Knowing the key's purpose was not enough, on its own, to make an archive
+acceptable to the client: the alteration check also covers
+[the physical file](/format/integrity/#what-the-check-covers), through the
+seal stream's root digest. That digest is reproduced as well, and the client
+now accepts oxzed's archives without a warning.
 :::
 
 ## What remains visible

@@ -185,6 +185,14 @@ digest no longer matches the file it is supposed to cover.
 
 ## The alteration warning
 
+:::tip[oxzed's archives do not trigger it]
+An archive written by `oxzed create`, or modified by `oxzed add`, `rm` or
+`add-user`, is opened by the official client **without this warning** and
+read-write. This section describes what the client does when the seals are
+wrong, and the experiments that showed which seals matter; the warning lines
+in the table below are those experiments, not oxzed's normal output.
+:::
+
 When the seals do not match, the client displays, after the password:
 
 > *An alteration of the encrypted container was detected: a modification
@@ -213,14 +221,14 @@ So the auxiliary property set is **not required**: `--template` makes the third
 seal pair computable, and the client does not ask for it. Only the seal stream
 mattered, which is why it is emitted by default.
 
-:::caution[What "accepted" rests on]
-The **absence of the alteration warning**: the client's own stated trigger for
-read-only, with a control archive in the same session and the differential
-reproduced on two separate archives.
+:::note[What "accepted" rests on]
+On 2025.1.14, the **absence of the alteration warning**: the client's own
+stated trigger for read-only, with a control archive in the same session and
+the differential reproduced on two separate archives.
 
-**No write was exercised through the client's interface.** Its toolbar is
-hand-drawn, and accessibility exposes neither it nor any read-only marker in the
-window title or in widget sensitivity; both were checked and carry no signal.
+On 2026.3.6, the same, and writes exercised through the interface: on an
+archive oxzed created, the client extracts every file, adds a file, adds a
+user, deletes and renames, and oxzed reads the result back.
 :::
 
 ## Erratum
@@ -255,7 +263,9 @@ stream, but not the shape: a digest per 512-byte block, XORed.
 ## What this implies
 
 - **The seals do not protect confidentiality.** Their absence or invalidity does
-  not block opening: the client warns, switches to read-only, and decrypts.
+  not block opening: the client warns, switches to read-only, and decrypts
+  names. A wrong [per-file seal](#a-pair-of-seals-per-file) does block
+  extracting that file.
 - **They flag a modification**, as a safeguard against tampering in transit, not
   as an access control. A holder of the password can recompute them, which is
   exactly what makes them reproducible here.

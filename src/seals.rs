@@ -199,6 +199,34 @@ pub fn build(
     out
 }
 
+/// Recomputes the `_ctlfile` and `_catalog` pairs of an existing `_seals`
+/// property, leaving every other field as it is: the `prop0005` pair of an
+/// archive the client wrote stays valid as long as that stream is untouched.
+pub fn reseal(
+    seals_raw: &[u8],
+    seal_key: &[u8],
+    ctlfile_blob: &[u8],
+    catalog: &[u8],
+) -> Result<Vec<u8>> {
+    let mut seals = Tlv::parse(seals_raw)?;
+    let (ctl_sha, ctl_mac) = pair(seal_key, ctlfile_blob);
+    let (cat_sha, cat_mac) = pair(seal_key, catalog);
+    for (tag, value) in [
+        (T_CTLFILE_SHA, ctl_sha),
+        (T_CTLFILE_MAC, ctl_mac),
+        (T_CATALOG_SHA, cat_sha),
+        (T_CATALOG_MAC, cat_mac),
+    ] {
+        let field = seals
+            .fields
+            .iter_mut()
+            .find(|f| f.tag == tag)
+            .ok_or(Error::MissingField("a _seals digest"))?;
+        field.value = value.to_vec();
+    }
+    Ok(seals.encode())
+}
+
 /// Builds the `~zedCFSTG_PGI_SEAL_STREAM` stream.
 ///
 /// Its layout is decoded: an 8-byte little-endian header (a count and the

@@ -130,7 +130,7 @@ pub fn filename(meta: &Metadata, key: &[u8], entry: &Entry) -> Result<String> {
     Ok(crate::tlv::as_utf16(&raw))
 }
 
-fn files_iv(meta: &Metadata) -> Result<[u8; 16]> {
+pub(crate) fn files_iv(meta: &Metadata) -> Result<[u8; 16]> {
     meta.global
         .files_iv
         .as_slice()

@@ -83,8 +83,8 @@ pub enum Command {
     /// byte for byte, and the integrity seals, the per-file ones included, are
     /// the ones it would have written itself.
     ///
-    /// The archive gets one password access entry. Access by RSA certificate
-    /// is not implemented, and an existing archive cannot be modified.
+    /// The archive gets one password access entry; `add-user` adds more.
+    /// Access by RSA certificate is not implemented.
     /// Checked against ZED! FREE 2025.1.14 and 2026.3.6. Keep another copy of
     /// anything that matters.
     Create {
@@ -136,6 +136,68 @@ pub enum Command {
         /// read-only. This flag exists to reproduce that older behaviour.
         #[arg(long)]
         no_seal_stream: bool,
+
+        #[command(flatten)]
+        password: PasswordSource,
+    },
+
+    /// Adds files to an existing archive.
+    ///
+    /// The files land at the archive's root under their base name; a name
+    /// already used there is refused, nothing is replaced. The archive is
+    /// rewritten beside the original, checked, then put in its place.
+    Add {
+        /// Path of the .zed archive to add to.
+        archive: PathBuf,
+
+        /// Files to add.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+
+        /// Access entry to use, if the archive has several.
+        #[arg(short, long)]
+        login: Option<String>,
+
+        #[command(flatten)]
+        password: PasswordSource,
+    },
+
+    /// Removes files from an existing archive.
+    ///
+    /// Each file is named by its path inside the archive, as `list
+    /// --with-names` shows it: `notes.txt`, `folder/notes.txt`. Directories
+    /// are not removed.
+    Rm {
+        /// Path of the .zed archive to remove from.
+        archive: PathBuf,
+
+        /// Paths, inside the archive, of the files to remove.
+        #[arg(required = true)]
+        names: Vec<String>,
+
+        /// Access entry to use, if the archive has several.
+        #[arg(short, long)]
+        login: Option<String>,
+
+        #[command(flatten)]
+        password: PasswordSource,
+    },
+
+    /// Adds a password access to an existing archive.
+    ///
+    /// The archive's current password is asked first, then the new user's.
+    /// With --password-stdin, they are the first and second lines of
+    /// standard input.
+    AddUser {
+        /// Path of the .zed archive.
+        archive: PathBuf,
+
+        /// Login of the access entry to add.
+        new_login: String,
+
+        /// Existing access entry to open the archive with, if it has several.
+        #[arg(short, long)]
+        login: Option<String>,
 
         #[command(flatten)]
         password: PasswordSource,
