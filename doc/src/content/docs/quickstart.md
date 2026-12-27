@@ -9,7 +9,8 @@ handful of commands. Every option left out here is in [Usage](/usage/).
 Two words used throughout: a **container** is the `.zed` file, and an
 **account** is a login with its own password that opens it. The login is a
 plain label, stored in clear in the container and case-sensitive; the
-password is the secret.
+password is the secret. oxzed's own messages say *archive* for the container
+and *access* for the account.
 
 ## 1. Install
 
@@ -73,7 +74,8 @@ The last line says the container carries the integrity seals ZED! expects.
 `report.pdf` itself is left untouched. `secret.zed` is the file to send: it
 opens in ZED! FREE with the login `alice` and that password.
 
-Several files go in the same way, as files: a folder is not accepted.
+Several files go in the same way, as files: a folder is not accepted. To send
+a folder, pack it first (with `tar` or `zip`) and encrypt that one file.
 
 ```sh
 oxzed create -o team.zed -l alice report.pdf notes.txt photo.jpg
@@ -225,6 +227,10 @@ To cut someone off for good, create a new container.
   ```
 
 - **An empty password is refused** when creating a container or an account.
+- **A lost password cannot be recovered**, by oxzed or by ZED!. Add a second
+  account if that matters.
+- **A file is read into memory whole**: count about four times the size of
+  the largest file.
 - **A wrong password** is answered with `wrong password`, and nothing is
   written.
 - **The original is never patched.** `add`, `rm`, `add-user`, `rm-user` and
@@ -234,4 +240,5 @@ To cut someone off for good, create a new container.
   out with it.
 - **Keep another copy** of anything that matters: these commands are young.
 - **A command fails with a message and a non-zero exit status**; `0` means it
-  did what was asked.
+  did what was asked. Every message is explained in
+  [Errors](/usage/#errors).

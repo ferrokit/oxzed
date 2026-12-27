@@ -28,8 +28,9 @@ oxzed passwd secret.zed -l alice                 # changes alice's password
 oxzed rm-user secret.zed bob -l alice            # removes bob's account
 ```
 
-`secret.zed` opens in ZED! FREE (checked on 2025.1.14 and 2026.3.6) with the
-login `alice` and that password, and `extract` works the same on a container received from someone
+What `create` writes opens in ZED! FREE (checked on 2025.1.14 and 2026.3.6)
+with the login `alice` and that password; the commands that modify a container
+were checked on 2026.3.6 only. And `extract` works the same on a container received from someone
 using ZED!. The [quickstart](doc/src/content/docs/quickstart.md) walks through
 it; [Usage](#usage) below has every option.
 
@@ -62,9 +63,11 @@ Every push to `main` rebuilds and redeploys the site through
 
 ## Installation
 
-oxzed is built from source with Cargo. It needs a stable Rust toolchain
-([rustup.rs](https://rustup.rs)); it is developed and tested with Rust 1.98.
-It has no system dependency and needs no network access at run time.
+oxzed is built from source with Cargo. It needs Rust 1.98 or later
+([rustup.rs](https://rustup.rs)), a C linker (`gcc` or `clang`) and, for
+`--git`, `git`. Once built it has no system dependency and needs no network
+access. It is developed and tested on Linux only; no binary is published and
+other platforms are untested.
 
 ```sh
 cargo install --git https://github.com/AYDEV-FR/oxzed --locked
@@ -185,9 +188,9 @@ writes and what 2026.3.6 still reads. `--kdf pbkdf2-sha512` writes what
 2026.3.6 writes itself; an older client is not expected to read it.
 
 The integrity seal, including the stream whose digest covers the whole
-container, is emitted by default: that is what makes the client accept the
-archive without reporting an alteration. It is always written: an archive
-without it is flagged by the client and opened read-only.
+container, is always written: that is what makes the client accept the
+archive without reporting an alteration. An archive without it is flagged by
+the client and opened read-only.
 
 ### Modify
 
@@ -248,7 +251,7 @@ Content (5 entries: 2 files, 3 directories)
 | `add`, `rm` | ✅ add and remove files in an existing archive, oxzed's or the client's; the client opens the result **without a warning** |
 | `add-user` | ✅ adds a password access; the added user opens the archive in the client |
 | `rm-user`, `passwd` | ✅ remove an access, change a password; the client opens the result **without a warning**, with the new password |
-| several password accesses | ✅ read with `--login` |
+| several password accesses | ✅ read and written: `add-user` adds one, `--login` chooses one |
 | access by RSA certificate | ❌ listed, not usable to open the archive |
 | creating or removing directories, renewing the archive key | ❌ |
 

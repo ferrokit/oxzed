@@ -186,8 +186,8 @@ digest no longer matches the file it is supposed to cover.
 ## The alteration warning
 
 :::tip[oxzed's archives do not trigger it]
-An archive written by `oxzed create`, or modified by `oxzed add`, `rm` or
-`add-user`, is opened by the official client **without this warning** and
+An archive written by `oxzed create`, or modified by `oxzed add`, `rm`,
+`add-user`, `rm-user` or `passwd`, is opened by the official client **without this warning** and
 read-write. This section describes what the client does when the seals are
 wrong, and the experiments that showed which seals matter; the warning lines
 in the table below are those experiments, not oxzed's normal output.
@@ -219,7 +219,9 @@ accessibility and reads its verdict rather than relying on a screenshot:
 
 So the auxiliary property set is **not required**: `--template` makes the third
 seal pair computable, and the client does not ask for it. Only the seal stream
-mattered, which is why it is emitted by default.
+mattered, which is why oxzed always writes it. The second row cannot be
+reproduced with today's command line: the option that left the stream out was
+removed.
 
 :::note[What "accepted" rests on]
 On 2025.1.14, the **absence of the alteration warning**: the client's own
