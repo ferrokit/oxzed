@@ -71,7 +71,8 @@ of the official client.
 
 ## Implementation status
 
-The `oxzed` tool, written in Rust, accompanies this documentation.
+The `oxzed` tool, written in Rust, accompanies this documentation. It is also
+a [library](/library/) for Rust programs.
 
 | | |
 |---|---|
@@ -85,9 +86,13 @@ The `oxzed` tool, written in Rust, accompanies this documentation.
 | Add or remove an access, change a password | ✅ the official client opens the result with no alteration warning, under the added user and with the new password |
 | Create or remove directories, renew the archive key | ❌ not in oxzed |
 
-Checked against ZED! FREE 2025.1.14 and 2026.3.6, in both directions; the
-commands that modify an archive on 2026.3.6 only. No other
+Checked against ZED! FREE 2025.1.14 and 2026.3.6: each reads what oxzed
+creates, and oxzed reads what each writes. The commands that modify an
+archive, and extraction by the client, on 2026.3.6 only. No other
 version, and no paid edition, was available.
+
+What comes next is on the [roadmap](/roadmap/): access by RSA certificate,
+mounting a container, a graphical interface.
 
 {/* `href` is a component prop, not a Markdown link, so the base-links plugin
     does not see it. Relative, like the hero actions above, for the same

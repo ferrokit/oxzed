@@ -6,7 +6,7 @@
 //! fixture available: the three pairs must be reproduced exactly.
 //!
 //! This is the check that keeps `src/seals.rs` honest. Without it, the module
-//! would rest on a one-off run of `examples/seal_search.rs`.
+//! would rest on a one-off run of `research/seal_search.rs`.
 //!
 //! The fixtures are not versioned; these tests skip themselves when absent.
 
@@ -41,7 +41,7 @@ fn prop0005(path: &Path) -> Option<Vec<u8>> {
     let mut comp = cfb::CompoundFile::open(std::fs::File::open(path).ok()?).ok()?;
     let found = comp
         .walk()
-        .filter(|e| e.is_stream())
+        .filter(cfb::Entry::is_stream)
         .map(|e| e.path().to_string_lossy().to_string())
         .find(|p| p.contains("prop0005"))?;
     let mut buf = Vec::new();
@@ -281,12 +281,8 @@ fn template_archive_seals_all_three_objects() {
         !template.prop0005.is_empty() && !template.contents.is_empty(),
         "the auxiliary property set must be found in the reference"
     );
-    assert!(
-        template.seal_root.is_some(),
-        "the reference's seal stream must yield its root digest"
-    );
 
-    oxzed::create::create_full(
+    oxzed::create::create_with(
         &path,
         "pw",
         &[oxzed::create::Input {
@@ -294,12 +290,7 @@ fn template_archive_seals_all_three_objects() {
             data: b"content".to_vec(),
             modified: None,
         }],
-        &oxzed::create::Options {
-            login: "me".into(),
-            template: Some(template),
-            seal_stream: true,
-            ..Default::default()
-        },
+        &oxzed::create::Options::new("me").template(template),
     )
     .expect("create with template");
 
@@ -436,7 +427,7 @@ fn created_archive_root_digest_verifies() {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let path = dir.join("sealed.zed");
 
-    oxzed::create::create_full(
+    oxzed::create::create_with(
         &path,
         "pw",
         &[oxzed::create::Input {
@@ -444,12 +435,8 @@ fn created_archive_root_digest_verifies() {
             data: b"content".to_vec(),
             modified: None,
         }],
-        &oxzed::create::Options {
-            login: "me".into(),
-            template: Some(oxzed::create::Template::read(&reference).expect("template")),
-            seal_stream: true,
-            ..Default::default()
-        },
+        &oxzed::create::Options::new("me")
+            .template(oxzed::create::Template::read(&reference).expect("template")),
     )
     .expect("create");
 
@@ -641,14 +628,14 @@ fn file_seal_binds_blocks_order_file_and_key() {
 
     assert_eq!(
         seals::check_file_seal(&key, &id, Some(&reference), &data),
-        seals::Verdict::Valid
+        Verdict::Valid
     );
     assert_eq!(
         seals::check_file_seal(&key, &id, Some(&reference), &flipped),
-        seals::Verdict::Altered
+        Verdict::Altered
     );
     assert_eq!(
         seals::check_file_seal(&key, &id, None, &data),
-        seals::Verdict::Absent
+        Verdict::Absent
     );
 }

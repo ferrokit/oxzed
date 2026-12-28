@@ -1,0 +1,43 @@
+# Changelog
+
+All notable changes to oxzed are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html): the
+command line and the public interface of the library are what a version
+number speaks for.
+
+## 1.0.0 - 2026-12-27
+
+The first release.
+
+### The command-line tool
+
+- `list` shows an archive's metadata without a password, and its real file
+  names with one.
+- `extract` decrypts an archive into a directory, checking every file against
+  its seal as the official client does.
+- `create` writes an archive the official client opens without a warning, in
+  AES-128 or AES-256, with either of the two password derivations the client
+  writes.
+- `add`, `rm`, `add-user`, `rm-user` and `passwd` modify an existing archive,
+  written by oxzed or by the official client.
+
+### The library
+
+- `oxzed::Archive` opens an archive, unlocks it with a password and reads its
+  files, with the same checks as the tool.
+- `oxzed::create` and `oxzed::edit` write and modify archives.
+- The format's layers are public modules: container, metadata, encryption,
+  integrity seals. They follow what is known of the format and can gain
+  fields or parameters in a minor version; `Archive`, `create`, `edit` and
+  `Error` are the interface the version number speaks for.
+- The `cli` feature, on by default, builds the tool; the library alone needs
+  none of its dependencies.
+
+### Compatibility
+
+- Checked against ZED! FREE 2025.1.14 and 2026.3.6. The commands that modify
+  an archive, archives above 1 MiB, the PBKDF2 derivation and extraction by
+  the client were checked on 2026.3.6 only.
+- Access by RSA certificate is listed and cannot open an archive.
+- Directories are read and extracted; they are not created.

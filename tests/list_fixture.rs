@@ -49,7 +49,7 @@ fn list_describes_a_zedfree_2025_archive() {
             assert_eq!(pba_iter, Some(200_000));
             assert_eq!(hashfunc_code, Some(22), "22 = SHA-256");
         }
-        AccessKind::Rsa { .. } => panic!("unexpected RSA access entry"),
+        _ => panic!("unexpected access entry that is not a password"),
     }
 
     // Sizes are those of the plaintext, checkable against tests/fixtures/test1-plain.

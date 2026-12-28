@@ -45,6 +45,7 @@
 //! Defaults to `tests/fixtures/test*.zed` with the fixture password. `--full`
 //! widens the key space to every secret, not just the plausible ones.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use sha1::Sha1;
@@ -52,7 +53,7 @@ use sha2::{Digest, Sha256, Sha512};
 
 use oxzed::crypto::kdf::{self, Purpose};
 use oxzed::crypto::mac::hmac_sha256;
-use oxzed::crypto::HashFunc;
+use oxzed::crypto::Derivation;
 use oxzed::tlv::{Tag, Tlv};
 
 /// Password of the test fixtures (see `tests/README.md`).
@@ -324,7 +325,7 @@ fn load(path: &Path, password: &str) -> Result<Context, Err> {
         let mut comp = cfb::CompoundFile::open(std::fs::File::open(path)?)?;
         let names: Vec<String> = comp
             .walk()
-            .filter(|e| e.is_stream())
+            .filter(cfb::Entry::is_stream)
             .map(|e| e.path().to_string_lossy().to_string())
             .filter(|p| {
                 let last = p.rsplit('/').next().unwrap_or("");
@@ -332,7 +333,6 @@ fn load(path: &Path, password: &str) -> Result<Context, Err> {
             })
             .collect();
 
-        use std::io::Read;
         let mut cfb_order = Vec::new();
         for n in &names {
             let mut buf = Vec::new();
@@ -460,7 +460,7 @@ fn auxiliary_streams(path: &Path) -> Result<AuxStreams, Err> {
     let mut comp = cfb::CompoundFile::open(std::fs::File::open(path)?)?;
     let paths: Vec<String> = comp
         .walk()
-        .filter(|e| e.is_stream())
+        .filter(cfb::Entry::is_stream)
         .map(|e| e.path().to_string_lossy().to_string())
         .collect();
 
@@ -631,7 +631,7 @@ struct KeyCandidate {
 ///
 /// The derivations are the expensive part (up to 200,000 iterations each), so
 /// they are computed once and reused across every message and construction.
-/// SHA-512 derivations are **not** covered: `HashFunc` has no such variant,
+/// SHA-512 derivations are **not** covered: `Derivation` has no such variant,
 /// no `pkcs12_hashfunc` code for it having ever been observed.
 fn key_space(ctx: &Context, full: bool) -> Vec<KeyCandidate> {
     let mut keys: Vec<KeyCandidate> = ctx
@@ -668,9 +668,10 @@ fn key_space(ctx: &Context, full: bool) -> Vec<KeyCandidate> {
             for salt in &ctx.salts {
                 for &iters in &ctx.iterations {
                     for size in [16usize, 32] {
-                        for (hash, hname) in
-                            [(HashFunc::Sha256, "SHA-256"), (HashFunc::Sha1, "SHA-1")]
-                        {
+                        for (hash, hname) in [
+                            (Derivation::Pkcs12Sha256, "SHA-256"),
+                            (Derivation::Pkcs12Sha1, "SHA-1"),
+                        ] {
                             let k = kdf::derive_raw(
                                 hash,
                                 &secret.bytes,
@@ -754,7 +755,14 @@ fn per_entry_keys(ctx: &Context, file_id: &[u8]) -> Vec<KeyCandidate> {
             key: hmac_sha256(file_id, &base.bytes).to_vec(),
         });
         for purpose in [Purpose::Key, Purpose::Mac] {
-            let k = kdf::derive_raw(HashFunc::Sha256, &base.bytes, purpose, 32, file_id, 1);
+            let k = kdf::derive_raw(
+                Derivation::Pkcs12Sha256,
+                &base.bytes,
+                purpose,
+                32,
+                file_id,
+                1,
+            );
             out.push(KeyCandidate {
                 recipe: format!(
                     "PKCS#12[SHA-256] ID={} iter=1 salt=file_id secret={}",
@@ -875,7 +883,7 @@ fn save_streams(path: &Path, out: &Path) -> Result<(), Err> {
     let mut comp = cfb::CompoundFile::open(std::fs::File::open(path)?)?;
     let entries: Vec<(String, String)> = comp
         .walk()
-        .filter(|e| e.is_stream())
+        .filter(cfb::Entry::is_stream)
         .map(|e| (e.path().to_string_lossy().to_string(), e.name().to_string()))
         .collect();
 

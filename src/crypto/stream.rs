@@ -7,7 +7,7 @@
 //!
 //! - the second-to-last ciphertext block is encrypted with AES-ECB (block
 //!   encryption only, no XOR with the IV),
-//! - the result is XORed with the partial block, truncated to its length.
+//! - the result is `XORed` with the partial block, truncated to its length.
 //!
 //! If the whole ciphertext is shorter than one block, the IV stands in for
 //! the second-to-last block.
@@ -17,9 +17,8 @@
 //! changes direction.
 
 use crate::crypto::block::{cbc_decrypt, cbc_encrypt, ecb_encrypt_block};
+use crate::crypto::BLOCK;
 use crate::error::Result;
-
-pub const BLOCK: usize = 16;
 
 /// Size of the chunks a file's content is split into.
 pub const CHUNK: usize = 512;

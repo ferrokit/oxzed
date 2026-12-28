@@ -10,7 +10,7 @@ check round trips, edge cases and hostile inputs.
 `seals.rs` is differential in a narrower way than the others: rather than
 comparing plaintext, it recomputes the six `_seals` digests of each fixture and
 compares them with what the official client wrote. It is what keeps
-`src/seals.rs` from resting on a single run of `examples/seal_search.rs`.
+`src/seals.rs` from resting on a single run of `research/seal_search.rs`.
 
 The **differential** tests need archives produced by the official client. Those
 fixtures live in `tests/fixtures/`, which is **not versioned**, they contain
@@ -20,7 +20,7 @@ clone still passes.
 
 ## Fixtures
 
-All produced by ZED! FREE 2025.1.14 (Ubuntu 22.04 package) in the sandbox
+The first four were produced by ZED! FREE 2025.1.14 (Ubuntu 22.04 package) in the sandbox
 described in `tools/README.md`. Throwaway test credentials, also present in the
 test code:
 
@@ -58,7 +58,7 @@ stored in the fixtures; the tests compare against them.
 
 ### ZED! FREE 2026.3.6
 
-Two more, produced by ZED! FREE 2026.3.6 (Rocky Linux 9 package), login
+Five more, produced by ZED! FREE 2026.3.6 (Rocky Linux 9 package), login
 `refuser`, same password. `tests/client_2026.rs` uses them.
 
 | file | content | what it exercises |
@@ -85,3 +85,9 @@ Plaintext references: `zed2026-plain/hello.txt` and `zed2026-plain/big.bin`.
    tools/zed-create.sh /work/out/zed2026-small.zed refuser 'ChangeMe!' /work/in/hello.txt
    ```
 3. Copy the resulting `.zed` back into `tests/fixtures/`.
+
+## Running the tests
+
+The tests write under fixed directories of the system's temporary directory
+(`oxzed-edit/`, `oxzed-cli/` and so on): two `cargo test` runs at the same
+time disturb each other. Give one of them its own `TMPDIR`.

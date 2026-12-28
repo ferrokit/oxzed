@@ -8,13 +8,13 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
     version,
     about = "Reading and writing encrypted .zed archives (Prim'X ZED!)"
 )]
-pub struct Cli {
+pub(crate) struct Cli {
     #[command(subcommand)]
     pub command: Command,
 }
 
 #[derive(Subcommand)]
-pub enum Command {
+pub(crate) enum Command {
     /// Shows an archive's metadata, without a password.
     ///
     /// Real file names are encrypted with the archive key and are therefore
@@ -243,7 +243,7 @@ pub enum Command {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
-pub enum KdfArg {
+pub(crate) enum KdfArg {
     #[value(name = "pkcs12-sha256")]
     Pkcs12Sha256,
     #[value(name = "pbkdf2-sha512")]
@@ -251,7 +251,7 @@ pub enum KdfArg {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
-pub enum KeySizeArg {
+pub(crate) enum KeySizeArg {
     #[value(name = "128")]
     Aes128,
     #[value(name = "256")]
@@ -264,7 +264,7 @@ pub enum KeySizeArg {
 /// command line is visible to other processes and ends up in the shell
 /// history.
 #[derive(Args)]
-pub struct PasswordSource {
+pub(crate) struct PasswordSource {
     /// Reads the password from standard input instead of prompting: one line
     /// per password asked, in the order of the prompts.
     #[arg(long)]

@@ -17,6 +17,7 @@ const BLOCK: usize = 64;
 ///
 /// The key is wiped from the intermediate pads on return: it is the archive's
 /// secondary key, a secret.
+#[must_use]
 pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
     let mut k = Zeroizing::new([0u8; BLOCK]);
     if key.len() > BLOCK {

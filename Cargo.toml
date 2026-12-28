@@ -3,8 +3,17 @@ name = "oxzed"
 version = "1.0.0"
 edition = "2021"
 rust-version = "1.98"
-description = "Read and write .zed encrypted archives (Prim'X ZED!)"
+description = "Read and write .zed encrypted archives (Prim'X ZED!): a library and a command-line tool"
 license = "MIT"
+repository = "https://github.com/AYDEV-FR/oxzed"
+homepage = "https://aydev-fr.github.io/oxzed/"
+documentation = "https://aydev-fr.github.io/oxzed/library/"
+readme = "README.md"
+keywords = ["zed", "primx", "archive", "encryption", "interoperability"]
+categories = ["command-line-utilities", "cryptography", "parser-implementations"]
+# The documentation site, the client sandbox scripts and the research
+# notebook are not part of the crate.
+exclude = ["/doc", "/tools", "/references", "/sandbox", "/.github"]
 
 [lib]
 name = "oxzed"
@@ -13,25 +22,74 @@ path = "src/lib.rs"
 [[bin]]
 name = "oxzed"
 path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = ["cli"]
+# The command-line tool. A program that only uses the library can leave it
+# out with `default-features = false`.
+cli = ["dep:anyhow", "dep:clap", "dep:rpassword"]
 
 [dependencies]
 aes = "0.9"
+anyhow = { version = "1", optional = true }
 cbc = "0.2"
 cfb = "0.15"
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive"], optional = true }
 flate2 = "1.1.10"
 getrandom = "0.4.3"
 hex = "0.4"
 md5 = { package = "md-5", version = "0.11" }
-rpassword = "7.5.4"
+rpassword = { version = "7.5.4", optional = true }
 sha1 = "0.11.0"
 sha2 = "0.11.0"
 thiserror = "2"
 zeroize = { version = "1", features = ["derive"] }
 
-[dependencies.anyhow]
-version = "1"
+# The programs that established the format: the experiments the documentation
+# cites, kept buildable so that each can be run again. They are not examples
+# of how to use the library; those are in `examples/`.
+[[example]]
+name = "rebuild"
+path = "research/rebuild.rs"
 
-[dev-dependencies]
-cfb = "0.15"
-hex = "0.4"
+[[example]]
+name = "reseal"
+path = "research/reseal.rs"
+
+[[example]]
+name = "seal_check"
+path = "research/seal_check.rs"
+
+[[example]]
+name = "seal_search"
+path = "research/seal_search.rs"
+
+[[example]]
+name = "segment_probe"
+path = "research/segment_probe.rs"
+
+[[example]]
+name = "tlv_tree"
+path = "research/tlv_tree.rs"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+[lints.clippy]
+doc_markdown = "warn"
+explicit_iter_loop = "warn"
+format_push_string = "warn"
+items_after_statements = "warn"
+manual_let_else = "warn"
+must_use_candidate = "warn"
+needless_pass_by_value = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+single_match_else = "warn"
+uninlined_format_args = "warn"
+unreadable_literal = "warn"

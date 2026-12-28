@@ -4,6 +4,8 @@
 //! returns: walking the hierarchy to print it, choosing where to write. Both
 //! are places where a hostile archive did damage.
 
+#![cfg(feature = "cli")]
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -37,10 +39,7 @@ fn text(bytes: &[u8]) -> String {
 }
 
 fn tlv(tag: [u8; 4], value: &[u8]) -> Vec<u8> {
-    let mut out = tag.to_vec();
-    out.extend_from_slice(&(value.len() as u32).to_be_bytes());
-    out.extend_from_slice(value);
-    out
+    oxzed::tlv::field(oxzed::tlv::Tag(tag), value)
 }
 
 fn utf16(s: &str) -> Vec<u8> {
@@ -209,7 +208,7 @@ fn sealed_archive(d: &Path) -> (PathBuf, Vec<u8>, Vec<u8>) {
     let input = d.join("note.txt");
     // Incompressible enough to span several 512-byte blocks once stored.
     let content: Vec<u8> = (0..4000u32)
-        .map(|i| (i.wrapping_mul(2654435761) >> 13) as u8)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
         .collect();
     std::fs::write(&input, &content).expect("input");
     let archive = d.join("sealed.zed");
@@ -613,7 +612,7 @@ fn modifications_do_not_overlap_and_clean_up() {
     held.lock().expect("locking");
     let out = oxzed(&["add", a, g, "--password-stdin"]);
     assert!(!out.status.success());
-    assert!(text(&out.stderr).contains("another oxzed is modifying it"));
+    assert!(text(&out.stderr).contains("being modified by another process"));
     assert_eq!(std::fs::read(&archive).expect("reading"), before);
     drop(held);
 

@@ -10,17 +10,7 @@ in clear. It can be read **without a password**.
 
 ## Layout
 
-```
-┌──────────────────────────────────────────────┐
-│ delimiter         16 B  0765921A2A0774534752073361719300
-│ version            2 B  0200
-│ IV                16 B  random
-│ ciphertext         n B
-│ declared length    4 B  big-endian uint32 = 18 + 16 + n
-│ delimiter         16 B  0765921A2A0774534752073361719300
-│ marker            16 B  "ZoneCentral (R)" + NUL
-└──────────────────────────────────────────────┘
-```
+![The envelope of the _ctlfile: delimiter, version, IV, ciphertext, declared length, delimiter, marker](../../../assets/diagrams/ctlfile-envelope.en.svg)
 
 The declared length covers the header (delimiter + version), the IV and the
 ciphertext. It locates the end of the ciphertext without scanning the blob.

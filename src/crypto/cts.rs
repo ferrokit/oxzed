@@ -11,9 +11,8 @@
 //! [nist]: http://nvlpubs.nist.gov/nistpubs/Legacy/SP/nistspecialpublication800-38a-add.pdf
 
 use crate::crypto::block::{cbc_decrypt, cbc_encrypt, ecb_decrypt_block, ecb_encrypt_block};
+use crate::crypto::BLOCK;
 use crate::error::{Error, Result};
-
-pub const BLOCK: usize = 16;
 
 /// Size of the last partial block, in 1..=16.
 fn tail_len(len: usize) -> usize {
@@ -22,7 +21,7 @@ fn tail_len(len: usize) -> usize {
 }
 
 fn too_short(len: usize) -> Error {
-    Error::MalformedTlv(format!(
+    Error::Damaged(format!(
         "CTS requires at least 17 bytes, got {len} (the format falls back to STREAM below that)"
     ))
 }

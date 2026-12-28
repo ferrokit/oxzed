@@ -6,7 +6,7 @@ use zeroize::Zeroizing;
 
 use crate::cfb::Container;
 use crate::crypto::kdf;
-use crate::crypto::{block, stream};
+use crate::crypto::{block, EncryptionMode, BLOCK};
 use crate::error::{Error, Result};
 use crate::meta::{Access, AccessKind, Entry, Metadata};
 
@@ -80,38 +80,45 @@ pub fn unlock(meta: &Metadata, login: Option<&str>, password: &str) -> Result<Ar
 /// only password one. Needs no secret, so a caller can refuse a missing or
 /// ambiguous login before asking for a password.
 pub fn pick_access<'a>(meta: &'a Metadata, login: Option<&str>) -> Result<&'a Access> {
-    match login {
-        Some(l) => meta
-            .access
+    if let Some(l) = login {
+        meta.access
             .iter()
             .find(|a| a.login == l)
-            .ok_or_else(|| Error::NoSuchUser(l.to_string())),
-        None => {
-            let mut pw = meta
-                .access
-                .iter()
-                .filter(|a| matches!(a.kind, AccessKind::Password { .. }));
-            match (pw.next(), pw.next()) {
-                (Some(a), None) => Ok(a),
-                (Some(_), Some(_)) => Err(Error::AmbiguousUser(
-                    meta.access.iter().map(|a| a.login.clone()).collect(),
-                )),
-                (None, _) => Err(Error::UnsupportedAccess(
-                    "no password access entry in this archive".into(),
-                )),
-            }
+            .ok_or_else(|| Error::NoSuchUser(l.to_string()))
+    } else {
+        let mut pw = meta
+            .access
+            .iter()
+            .filter(|a| matches!(a.kind, AccessKind::Password { .. }));
+        match (pw.next(), pw.next()) {
+            (Some(a), None) => Ok(a),
+            (Some(_), Some(_)) => Err(Error::AmbiguousUser(
+                meta.access.iter().map(|a| a.login.clone()).collect(),
+            )),
+            (None, _) => Err(Error::UnsupportedAccess(
+                "no password access entry in this archive".into(),
+            )),
         }
     }
+}
+
+/// Pads to a whole number of AES blocks, PKCS#7: the inverse of
+/// [`strip_pkcs7`]. Used on keys, hence wiped.
+pub(crate) fn pad_pkcs7(data: &[u8]) -> Zeroizing<Vec<u8>> {
+    let pad = BLOCK - data.len() % BLOCK;
+    let mut padded = Zeroizing::new(Vec::with_capacity(data.len() + pad));
+    padded.extend_from_slice(data);
+    padded.extend(std::iter::repeat_n(pad as u8, pad));
+    padded
 }
 
 pub(crate) fn strip_pkcs7(mut data: Vec<u8>) -> Result<Vec<u8>> {
     let pad = *data
         .last()
-        .ok_or_else(|| Error::MalformedTlv("decrypted archive key is empty".into()))?
-        as usize;
+        .ok_or_else(|| Error::Damaged("a decrypted key is empty".into()))? as usize;
     if pad == 0 || pad > 16 || pad > data.len() {
-        return Err(Error::MalformedTlv(format!(
-            "invalid PKCS#7 padding ({pad}) on the archive key"
+        return Err(Error::Damaged(format!(
+            "invalid PKCS#7 padding ({pad}) on a decrypted key"
         )));
     }
     data.truncate(data.len() - pad);
@@ -122,15 +129,21 @@ pub(crate) fn strip_pkcs7(mut data: Vec<u8>) -> Result<Vec<u8>> {
 ///
 /// The name comes from the archive, i.e. from a source the caller does not
 /// control: it may contain path separators, `..`, control characters or a
-/// reserved name. To write to disk, use [`safe_filename`] instead.
+/// drive prefix. To write to disk, use [`safe_filename`] instead.
 pub fn filename(meta: &Metadata, key: &[u8], entry: &Entry) -> Result<String> {
-    let mode = meta.global.mode.ok_or(Error::UnsupportedValue {
-        field: "encryption_mode",
-        value: meta.global.mode_code,
-    })?;
+    let mode = encryption_mode(meta)?;
     let iv = entry_iv(meta, entry)?;
     let raw = mode.decrypt(key, &iv, &entry.filename_ciphertext)?;
     Ok(crate::tlv::as_utf16(&raw))
+}
+
+/// The archive's encryption mode, or the error naming the code oxzed does
+/// not know.
+pub(crate) fn encryption_mode(meta: &Metadata) -> Result<EncryptionMode> {
+    meta.global.mode.ok_or(Error::UnsupportedValue {
+        field: "encryption_mode",
+        value: meta.global.mode_code,
+    })
 }
 
 pub(crate) fn files_iv(meta: &Metadata) -> Result<[u8; 16]> {
@@ -150,7 +163,7 @@ pub(crate) fn files_iv(meta: &Metadata) -> Result<[u8; 16]> {
 /// **Diverges from the 2017 specification and from `zedie.py`**, which use
 /// `files_iv` as is for every file. ZED! 2025 archives diversify the IV per
 /// file. Deduced by solving: in CBC, known plaintext and ciphertext give the
-/// IV, and XORing the result with `files_iv` reproduces exactly the `file_id`
+/// IV, and `XORing` the result with `files_iv` reproduces exactly the `file_id`
 /// of the fixture's three files. Validated by byte-for-byte extraction (see
 /// `tests/roundtrip.rs`).
 ///
@@ -167,11 +180,16 @@ fn entry_iv(meta: &Metadata, entry: &Entry) -> Result<[u8; 16]> {
             len: entry.file_id.len(),
             expected: "16",
         })?;
-    let mut iv = base;
-    for (b, k) in iv.iter_mut().zip(id) {
+    Ok(xor_iv(&base, &id))
+}
+
+/// `files_iv XOR file_id`, see [`entry_iv`].
+pub(crate) fn xor_iv(files_iv: &[u8; 16], file_id: &[u8; 16]) -> [u8; 16] {
+    let mut iv = *files_iv;
+    for (b, k) in iv.iter_mut().zip(file_id) {
         *b ^= k;
     }
-    Ok(iv)
+    iv
 }
 
 /// Decrypts an entry's name and rejects those that would allow writing
@@ -183,15 +201,11 @@ fn entry_iv(meta: &Metadata, entry: &Entry) -> Result<[u8; 16]> {
 /// about what was extracted.
 pub fn safe_filename(meta: &Metadata, key: &[u8], entry: &Entry) -> Result<String> {
     let name = filename(meta, key, entry)?;
-    let reject = |reason: &str| {
-        Err(Error::UnsafeFilename {
-            name: name.clone(),
-            reason: reason.to_string(),
-        })
-    };
-
     match name_defect(&name) {
-        Some(reason) => reject(reason),
+        Some(reason) => Err(Error::UnsafeFilename {
+            name,
+            reason: reason.to_string(),
+        }),
         None => Ok(name),
     }
 }
@@ -247,25 +261,22 @@ pub fn file_contents(
 pub fn decompress(entry: &Entry, compressed: &[u8]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     let decoder = flate2::read::ZlibDecoder::new(compressed);
-    match entry.size {
-        Some(declared) => {
-            // One byte more than declared is enough to tell an overrun.
-            decoder
-                .take(declared.saturating_add(1))
-                .read_to_end(&mut out)
-                .map_err(|e| Error::Decompression(e.to_string()))?;
-            if out.len() as u64 > declared {
-                return Err(Error::Decompression(format!(
-                    "content exceeds the {declared} bytes declared by the catalog"
-                )));
-            }
+    if let Some(declared) = entry.size {
+        // One byte more than declared is enough to tell an overrun.
+        decoder
+            .take(declared.saturating_add(1))
+            .read_to_end(&mut out)
+            .map_err(|e| Error::Decompression(e.to_string()))?;
+        if out.len() as u64 > declared {
+            return Err(Error::Decompression(format!(
+                "content exceeds the {declared} bytes declared by the catalog"
+            )));
         }
-        None => {
-            let mut decoder = decoder;
-            decoder
-                .read_to_end(&mut out)
-                .map_err(|e| Error::Decompression(e.to_string()))?;
-        }
+    } else {
+        let mut decoder = decoder;
+        decoder
+            .read_to_end(&mut out)
+            .map_err(|e| Error::Decompression(e.to_string()))?;
     }
     Ok(out)
 }
@@ -290,7 +301,7 @@ pub fn file_compressed(
 pub fn file_stream(container: &mut Container, entry: &Entry) -> Result<Vec<u8>> {
     let name = entry
         .stream_name()
-        .ok_or_else(|| Error::MalformedTlv("file_id is not 16 bytes".into()))?;
+        .ok_or_else(|| Error::Damaged("file_id is not 16 bytes".into()))?;
     if let Some(stream) = container.read_stream(&name)? {
         return Ok(stream);
     }
@@ -311,40 +322,24 @@ pub fn decrypt_stream(
     entry: &Entry,
     encrypted: &[u8],
 ) -> Result<Vec<u8>> {
-    let mode = meta.global.mode.ok_or(Error::UnsupportedValue {
-        field: "encryption_mode",
-        value: meta.global.mode_code,
-    })?;
+    let mode = encryption_mode(meta)?;
     let iv = entry_iv(meta, entry)?;
-
-    let mut compressed = Vec::with_capacity(encrypted.len());
-    for (n, chunk) in encrypted.chunks(stream::CHUNK).enumerate() {
-        let chunk_iv = stream::chunk_iv(key, &iv, n as u64)?;
-        compressed.extend(mode.decrypt(key, &chunk_iv, chunk)?);
-    }
-    Ok(compressed)
+    mode.decrypt_chunks(key, &iv, encrypted)
 }
 
 /// Re-encrypts a file stream, the exact inverse of [`file_compressed`].
 ///
-/// Used for archive creation, and to prove that our encryption reproduces the
-/// official client's byte for byte.
+/// Creation encrypts the same way, through
+/// [`EncryptionMode::encrypt_chunks`]; this form takes its parameters from an
+/// archive that exists, which is what proving that our encryption reproduces
+/// the official client's byte for byte needs (`tests/roundtrip.rs`).
 pub fn encrypt_stream(
     meta: &Metadata,
     key: &[u8],
     entry: &Entry,
     compressed: &[u8],
 ) -> Result<Vec<u8>> {
-    let mode = meta.global.mode.ok_or(Error::UnsupportedValue {
-        field: "encryption_mode",
-        value: meta.global.mode_code,
-    })?;
+    let mode = encryption_mode(meta)?;
     let iv = entry_iv(meta, entry)?;
-
-    let mut out = Vec::with_capacity(compressed.len());
-    for (n, chunk) in compressed.chunks(stream::CHUNK).enumerate() {
-        let chunk_iv = stream::chunk_iv(key, &iv, n as u64)?;
-        out.extend(mode.encrypt(key, &chunk_iv, chunk)?);
-    }
-    Ok(out)
+    mode.encrypt_chunks(key, &iv, compressed)
 }

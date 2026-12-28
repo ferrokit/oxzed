@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-use oxzed::crypto::HashFunc;
+use oxzed::crypto::Derivation;
 use oxzed::meta::AccessKind;
 use oxzed::{extract, seals};
 
@@ -57,7 +57,7 @@ fn derivation_is_pbkdf2_sha512() {
             panic!("password access expected");
         };
         assert_eq!(*hashfunc_code, Some(43));
-        assert_eq!(*hashfunc, Some(HashFunc::Pbkdf2Sha512));
+        assert_eq!(*hashfunc, Some(Derivation::Pbkdf2Sha512));
         assert_eq!((*pbe_iter, *pba_iter), (Some(100_000), Some(200_000)));
 
         assert!(
@@ -156,7 +156,7 @@ fn seal_pairs_verify() {
             .expect("compound file");
         let prop0005 = comp
             .walk()
-            .filter(|e| e.is_stream())
+            .filter(cfb::Entry::is_stream)
             .map(|e| e.path().to_string_lossy().to_string())
             .find(|p| p.contains("prop0005"))
             .map(|p| {
@@ -216,10 +216,10 @@ fn file_seals_match_the_client() {
     for path in found {
         let meta = oxzed::read_metadata(&path).expect("metadata");
         let key = extract::unlock(&meta, Some(LOGIN), PASSWORD).expect("unlock");
-        let seal_key = seals::archive_seal_key(&path, &key)
+        let mut container = oxzed::cfb::Container::open(&path).expect("container");
+        let seal_key = seals::archive_seal_key(&mut container, &key)
             .expect("seal key")
             .expect("a 2026 archive has a seal key");
-        let mut container = oxzed::cfb::Container::open(&path).expect("container");
 
         for entry in meta.entries.iter().filter(|e| !e.is_dir) {
             let stored = extract::file_stream(&mut container, entry).expect("stream");

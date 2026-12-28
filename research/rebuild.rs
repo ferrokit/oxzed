@@ -192,7 +192,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("archive key recovered ({} bytes)", key.len());
 
         let plain = oxzed::meta::deobfuscate_ctlfile(&ctlfile)?;
-        let access = oxzed::create::build_password_access("oxidezed", new_pw, &key, 0)?;
+        let access = oxzed::create::build_password_access(
+            oxzed::crypto::Derivation::Pkcs12Sha256,
+            "oxidezed",
+            new_pw,
+            &key,
+            0,
+            true,
+        )?;
         let patched = replace_field(&plain, [0x80, 0x14, 0x06, 0x00], &access);
         println!(
             "accesslist replaced: {} -> {} bytes",

@@ -1,4 +1,4 @@
-//! Parser for the ZED! TLV format.
+//! Parser and encoder for the ZED! TLV format.
 //!
 //! Each field is: Type (4 bytes) · Length (uint32be, 4 bytes) · Value.
 //! The type is handled as four opaque bytes, never as an integer: the
@@ -13,6 +13,8 @@ use crate::error::{Error, Result};
 pub struct Tag(pub [u8; 4]);
 
 impl Tag {
+    /// A tag from its four bytes, in file order.
+    #[must_use]
     pub const fn new(b: [u8; 4]) -> Self {
         Tag(b)
     }
@@ -37,7 +39,9 @@ impl std::fmt::Display for Tag {
 /// A raw TLV field: its type and its uninterpreted value.
 #[derive(Debug, Clone)]
 pub struct Field {
+    /// The field's type.
     pub tag: Tag,
+    /// The field's bytes, uninterpreted.
     pub value: Vec<u8>,
 }
 
@@ -47,6 +51,7 @@ pub struct Field {
 /// `passworduser` form lists that way), so we keep a `Vec` rather than a map.
 #[derive(Debug, Clone, Default)]
 pub struct Tlv {
+    /// The fields, in file order.
     pub fields: Vec<Field>,
 }
 
@@ -102,17 +107,17 @@ impl Tlv {
 
     /// Encodes the fields back, in order. The inverse of [`Tlv::parse`], up
     /// to the zero padding some structures end with, which is not kept.
+    #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for f in &self.fields {
-            out.extend_from_slice(&f.tag.0);
-            out.extend_from_slice(&(f.value.len() as u32).to_be_bytes());
-            out.extend_from_slice(&f.value);
+            push_field(&mut out, f.tag, &f.value);
         }
         out
     }
 
     /// First value with this type, if any.
+    #[must_use]
     pub fn get(&self, tag: Tag) -> Option<&[u8]> {
         self.fields
             .iter()
@@ -140,6 +145,20 @@ impl Tlv {
     pub fn get_all_sub(&self, tag: Tag) -> Result<Vec<Tlv>> {
         self.get_all(tag).map(Tlv::parse).collect()
     }
+}
+
+/// Encodes one field: its type, its length, its value.
+#[must_use]
+pub fn field(tag: Tag, value: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + value.len());
+    push_field(&mut out, tag, value);
+    out
+}
+
+fn push_field(out: &mut Vec<u8>, tag: Tag, value: &[u8]) {
+    out.extend_from_slice(&tag.0);
+    out.extend_from_slice(&(value.len() as u32).to_be_bytes());
+    out.extend_from_slice(value);
 }
 
 /// 4-byte big-endian integer.
@@ -194,15 +213,16 @@ pub fn as_utf16(v: &[u8]) -> String {
 ///
 /// Returned as Unix seconds to stay independent of any date library. Returns
 /// `None` if the value is outside the representable range.
+#[must_use]
 pub fn filetime_to_unix(v: &[u8]) -> Option<i64> {
+    // 11,644,473,600 s separate the FILETIME epoch (1601) from the Unix epoch (1970).
+    const EPOCH_DELTA: i64 = 11_644_473_600;
     if v.len() != 8 {
         return None;
     }
     let mut b = [0u8; 8];
     b.copy_from_slice(v);
     let ticks = u64::from_le_bytes(b);
-    // 11,644,473,600 s separate the FILETIME epoch (1601) from the Unix epoch (1970).
-    const EPOCH_DELTA: i64 = 11_644_473_600;
     i64::try_from(ticks / 10_000_000)
         .ok()
         .map(|s| s - EPOCH_DELTA)

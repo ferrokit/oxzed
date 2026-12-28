@@ -55,17 +55,7 @@ property stream.
 
 ## The key model
 
-```
-           password ──PKCS#12 or PBKDF2──► user key ─┐
-                                                      │ AES-CBC
-  RSA certificate ──RSA-OAEP───────────────────────── ┤ (decrypts)
-                                                      ▼
-                                             ┌─ archive key ─┐
-                                             │               │
-                                       file names       file contents
-                                       (AES-CBC-CTS)    (zlib, then AES in
-                                                         512-byte chunks)
-```
+![A password or an RSA certificate opens the archive key, which encrypts file names and file contents](../../../assets/diagrams/key-model.en.svg)
 
 1. A single **archive key**, of 16 or 32 bytes, encrypts all names and all
    contents. A **secondary key**, wrapped with it, keys the

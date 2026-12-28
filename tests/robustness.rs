@@ -147,12 +147,8 @@ fn dangerous_names_are_rejected() {
         );
     }
     assert!(!p.exists(), "a refused creation writes nothing");
-    let opts = oxzed::create::Options {
-        login: "u".into(),
-        unchecked_names: true,
-        ..Default::default()
-    };
-    oxzed::create::create_full(&p, PASSWORD, &inputs, &opts).expect("creation");
+    let opts = oxzed::create::Options::new("u").unchecked_names();
+    oxzed::create::create_with(&p, PASSWORD, &inputs, &opts).expect("creation");
 
     let meta = oxzed::read_metadata(&p).expect("metadata");
     let key = extract::unlock(&meta, None, PASSWORD).expect("unlock");
@@ -367,6 +363,34 @@ fn cyclic_hierarchy_detected() {
         matches!(meta.hierarchy_order(), Err(Error::HierarchyCycle)),
         "a cycle must be detected rather than looping"
     );
+}
+
+/// A chain of directories longer than any real archive is refused, in
+/// whichever order the catalog lists it.
+#[test]
+fn absurd_nesting_is_refused() {
+    let id = |i: u32| {
+        let mut v = vec![0xAAu8; 12];
+        v.extend_from_slice(&(i + 1).to_be_bytes());
+        v
+    };
+    let chain = |n: u32| -> Vec<(Vec<u8>, Vec<u8>, bool)> {
+        (0..n)
+            .map(|i| (id(i), if i == 0 { Vec::new() } else { id(i - 1) }, true))
+            .collect()
+    };
+    let limit = oxzed::meta::MAX_DEPTH as u32;
+    assert!(meta_with(chain(limit)).hierarchy_order().is_ok());
+
+    let deep = chain(20_000);
+    let mut reversed = deep.clone();
+    reversed.reverse();
+    for entries in [deep, reversed] {
+        assert!(matches!(
+            meta_with(entries).hierarchy_order(),
+            Err(Error::HierarchyTooDeep(_))
+        ));
+    }
 }
 
 #[test]

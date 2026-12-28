@@ -299,15 +299,18 @@ fn displayed_and_extracted_names_match() {
 #[test]
 fn every_derivation_and_key_size_round_trips() {
     use oxzed::create::{Input, KeySize, Options};
-    use oxzed::crypto::HashFunc;
+    use oxzed::crypto::Derivation;
 
     let dir = std::env::temp_dir().join("oxzed-derivations");
     std::fs::create_dir_all(&dir).expect("temp dir");
 
-    for (derivation, code) in [(HashFunc::Sha256, 22), (HashFunc::Pbkdf2Sha512, 43)] {
+    for (derivation, code) in [
+        (Derivation::Pkcs12Sha256, 22),
+        (Derivation::Pbkdf2Sha512, 43),
+    ] {
         for key_size in [KeySize::Aes128, KeySize::Aes256] {
             let path = dir.join(format!("d{code}-{}.zed", key_size.bytes()));
-            oxzed::create::create_full(
+            oxzed::create::create_with(
                 &path,
                 "pass phrase é",
                 &[Input {
@@ -315,12 +318,7 @@ fn every_derivation_and_key_size_round_trips() {
                     data: b"content".to_vec(),
                     modified: None,
                 }],
-                &Options {
-                    login: "me".into(),
-                    key_size,
-                    derivation,
-                    ..Default::default()
-                },
+                &Options::new("me").key_size(key_size).derivation(derivation),
             )
             .expect("create");
 

@@ -1,4 +1,5 @@
-//! Reading the OLE property sets (MS-OLEPS) of the metadata stream.
+//! Reading and building the OLE property sets (MS-OLEPS) of the metadata
+//! stream.
 //!
 //! Three named properties are looked up there: `_ctlfile`, `_catalog` and,
 //! since 2025, `_seals`.
@@ -14,7 +15,7 @@ use std::collections::HashMap;
 
 use crate::error::{Error, Result};
 
-/// "Application blob" property type (VT_BLOB).
+/// "Application blob" property type (`VT_BLOB`).
 const VT_BLOB: u32 = 0x0041;
 /// Code page meaning "strings are UTF-16LE".
 const CP_WINUNICODE: u16 = 1200;
@@ -31,6 +32,11 @@ pub struct Properties {
 }
 
 impl Properties {
+    /// The blob stored under `name`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingProperty`] when the archive does not carry it.
     pub fn get(&self, name: &'static str) -> Result<&[u8]> {
         self.blobs
             .get(name)
@@ -38,6 +44,8 @@ impl Properties {
             .ok_or(Error::MissingProperty(name))
     }
 
+    /// Whether a property of that name is present.
+    #[must_use]
     pub fn contains(&self, name: &str) -> bool {
         self.blobs.contains_key(name)
     }
@@ -244,7 +252,7 @@ pub fn build_with_seals(ctlfile: &[u8], catalog: &[u8], seals: Option<&[u8]>) ->
     };
     let ctl_blob = blob(ctlfile);
     let cat_blob = blob(catalog);
-    let seal_blob = seals.map(&blob);
+    let seal_blob = seals.map(blob);
 
     let nprops = 2 + names.len();
     let table = 8 + nprops * 8;
@@ -295,7 +303,7 @@ pub fn build_with_seals(ctlfile: &[u8], catalog: &[u8], seals: Option<&[u8]>) ->
 mod tests {
     use super::*;
 
-    /// Builds a minimal OLEPS stream: a dictionary and one named VT_BLOB.
+    /// Builds a minimal OLEPS stream: a dictionary and one named `VT_BLOB`.
     fn build_stream(name: &str, pid: u32, payload: &[u8]) -> Vec<u8> {
         let mut set = Vec::new();
         // Size and NumProperties, filled in afterwards.

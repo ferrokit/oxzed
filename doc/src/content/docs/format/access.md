@@ -9,7 +9,8 @@ the key that decrypts this copy.
 
 ## Password access
 
-Two derivations exist, chosen by `pkcs12_hashfunc`:
+Two derivations exist, PKCS#12 and PBKDF2, under three codes of
+`pkcs12_hashfunc`:
 
 | code | derivation | written by |
 |---|---|---|
@@ -17,8 +18,8 @@ Two derivations exist, chosen by `pkcs12_hashfunc`:
 | **22** | PKCS#12 over SHA-256 | ZED! FREE 2025.1.14 |
 | **43** | PBKDF2 with HMAC-SHA-512 | ZED! FREE 2026.3.6 |
 
-The 2026 client still reads code 22. Both use the same salts and iteration
-counts.
+The 2026 client still reads code 22. Codes 22 and 43 use the same salts and
+iteration counts.
 
 ### PKCS#12 derivation
 
@@ -206,4 +207,4 @@ now accepts oxzed's archives without a warning.
 The access list is obfuscated, not encrypted: without a password, one can read
 user names, access types, privileges, salts and iteration counts. An offline
 attacker therefore has everything needed to test passwords against
-`pba_checksum`, at a cost of 200,000 SHA-256 iterations per guess.
+`pba_checksum`, at a cost of 200,000 iterations of the derivation per guess.
