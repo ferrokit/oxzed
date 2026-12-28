@@ -6,6 +6,10 @@
 # the password, then read the widget tree to find out whether the client
 # accepted the archive silently, warned about an alteration, or refused it.
 #
+# Doing it by hand invites a mistake made twice: concluding from the password dialog alone, before the archive has
+# actually opened. This script always goes all the way through and prints the
+# evidence it based its verdict on.
+#
 # Usage:
 #   tools/zed-open.sh <archive-inside-the-container> <password>
 #

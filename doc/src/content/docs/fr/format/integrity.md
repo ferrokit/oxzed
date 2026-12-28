@@ -241,6 +241,10 @@ ajoute un utilisateur, supprime et renomme, et oxzed relit le résultat.
 
 ## Erratum
 
+Cette page expliquait autrefois qu'un `_seals` copié à l'identique échoue parce
+que la reconstruction ré-obfusque le `_ctlfile` avec un nouvel IV, et concluait
+que « rien de structurel n'est en jeu ».
+
 **Cette conclusion était fausse.** Une reconstruction
 copiant *chaque* blob octet pour octet, sceaux compris, laisse tous les
 condensés valides et déclenche quand même l'avertissement. L'explication était

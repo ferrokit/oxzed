@@ -108,6 +108,10 @@ fn unknown_login_is_distinct() {
 }
 
 /// An archive produced by `create` must read back in full.
+///
+/// The "read back by the official client" part was checked manually in the
+/// sandbox; it cannot be automated
+/// here, the client being a Linux GUI application.
 #[test]
 fn created_archive_reads_back_fully() {
     let dir = std::env::temp_dir().join("oxzed-rt");

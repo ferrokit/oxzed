@@ -40,3 +40,7 @@ No diagram drawn with characters: a diagram is an SVG file in
 `src/assets/diagrams/`, one per language (`<name>.en.svg`, `<name>.fr.svg`),
 referenced from the page as an image with a text alternative. Formulas,
 hexadecimal dumps and command output stay in code blocks.
+
+## Sources
+
+Pages live in `src/content/docs/`.

@@ -235,6 +235,10 @@ user, deletes and renames, and oxzed reads the result back.
 
 ## Erratum
 
+This page once explained that a `_seals` copied verbatim fails because
+rebuilding re-obfuscates the `_ctlfile` with a fresh IV, and concluded that "nothing
+structural is involved".
+
 **That conclusion was wrong.** A rebuild copying *every* blob
 byte for byte, seals included, leaves every digest valid and still triggers the
 warning. The explanation was plausible, it accounted for the observation, and it

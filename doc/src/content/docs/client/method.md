@@ -106,6 +106,17 @@ does not vary between them is a **constant**. An archive with three files and an
 archive with one file thus revealed that several values taken for counters are
 not.
 
+## Isolate one variable at a time
+
+:::danger[The costliest lesson]
+Twice, a conclusion was drawn from a test where two defects coexisted, and
+the effect of one was attributed to the other. A third time, an archive was
+declared "open" when only the password dialog had been seen.
+
+Each time, the correction came from redoing the test with **a single variable**
+and going **all the way** through opening.
+:::
+
 ## Level of evidence for each result
 
 | result | level |

@@ -94,6 +94,13 @@ echo "== container $CONTAINER"
     "$IMAGE" sleep infinity >/dev/null
 
 echo "== tooling"
+# Qt for the client; Xvfb + openbox + xcompmgr for display; AT-SPI to read
+# dialogs; xdotool for the hand-drawn toolbar.
+#
+# Everything is installed **here**, while the container still has network, and
+# never afterwards: the last step of this script cuts the container off, and
+# reconnecting it later to install a package would undo the confinement this
+# sandbox exists for.
 if [ "$FLAVOUR" = deb ]; then
   "${ENGINE_CMD[@]}" exec "$CONTAINER" bash -c '
     export DEBIAN_FRONTEND=noninteractive

@@ -1,4 +1,7 @@
 //! ZED! cryptographic primitives.
+//!
+//! No constant is invented here: all of them come from `references/zed.md`
+//! and were verified on an archive produced by the 2025 official client.
 
 pub mod block;
 pub mod cts;

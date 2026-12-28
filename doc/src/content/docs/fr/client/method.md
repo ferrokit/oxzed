@@ -108,6 +108,18 @@ ce qui ne varie pas entre elles est une **constante**. Une archive de trois
 fichiers et une archive d'un fichier ont ainsi révélé que plusieurs valeurs
 prises pour des compteurs n'en sont pas.
 
+## Isoler une variable à la fois
+
+:::danger[La leçon la plus coûteuse]
+Par deux fois, une conclusion a été tirée d'un test où deux défauts
+coexistaient, et l'effet de l'un a été attribué à l'autre. Une troisième fois,
+une archive a été déclarée « ouverte » alors que seule la boîte de dialogue du
+mot de passe avait été vue.
+
+À chaque fois, la correction est venue en refaisant le test avec **une seule
+variable** et en allant **jusqu'au bout** de l'ouverture.
+:::
+
 ## Niveau de preuve de chaque résultat
 
 | résultat | niveau |

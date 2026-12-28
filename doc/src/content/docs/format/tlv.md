@@ -142,6 +142,12 @@ The key this block wraps is what [seals the archive](/format/integrity/); that
 is its only identified use, and it is why removing the block makes the archive
 unopenable.
 
+`00e30300` stays opaque, and it does not matter: it sits inside the
+`_ctlfile`, which the seal pair `80120500`/`80130500` covers, so the client has
+no separate check on it. oxzed writes random bytes there and the client accepts
+the archive. An earlier analysis concluded otherwise, from an archive mutated
+without recomputing the seals: the warning came from the seal, not the field.
+
 See [the secondary key](/format/access/#the-secondary-key).
 
 ### `001d0600`, constants
