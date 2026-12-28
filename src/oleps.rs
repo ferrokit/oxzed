@@ -252,7 +252,7 @@ pub fn build_with_seals(ctlfile: &[u8], catalog: &[u8], seals: Option<&[u8]>) ->
     };
     let ctl_blob = blob(ctlfile);
     let cat_blob = blob(catalog);
-    let seal_blob = seals.map(&blob);
+    let seal_blob = seals.map(blob);
 
     let nprops = 2 + names.len();
     let table = 8 + nprops * 8;
