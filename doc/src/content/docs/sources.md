@@ -24,9 +24,7 @@ constants are **still valid** in 2025. It diverges on
 
 **zedie**, *".zed independent extractor"*, Loïc Dachary, 2017, written from the
 specification above. Licence **GPL v3 or later**. It is **not redistributed
-here**: oxzed is under the MIT licence, and shipping a GPL file alongside it
-would create a licensing question for every reader for no benefit. The file is
-referenced from Beucler's page, linked above.
+here**; the file is referenced from Beucler's page, linked above.
 
 Its **test vectors** (PKCS#12, STREAM, CTS, chunk IV) were used to validate
 each primitive independently. It also shortens stream names where the

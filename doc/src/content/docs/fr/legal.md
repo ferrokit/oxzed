@@ -92,6 +92,20 @@ extensions des fichiers sont visibles en clair. Elles sont documentées pour que
 les utilisateurs puissent décider en connaissance de cause de l'usage qu'ils
 font du format, et non pour faciliter un accès non autorisé.
 
+## Absence de certification
+
+La valeur de ZED! tient à ses tampons officiels : une évaluation Critères
+Communs EAL3+ et l'agrément pour les informations portant la mention
+*Diffusion Restreinte*, étendu à « Restreint UE » et « Restreint OTAN », comme
+le rappelle l'[article du SSTIC 2024](/fr/sources/#autres-travaux-publiés).
+Ils couvrent le logiciel de Prim'X, pas le format de fichier.
+
+**Aucun ne couvre oxzed ni les archives qu'il écrit.** Une archive créée ou
+modifiée par oxzed s'ouvre dans le client officiel, et n'a pas pour autant été
+produite par un produit agréé. Là où une règle en exige un, pour des
+informations portant la mention *Diffusion Restreinte* par exemple, utilisez
+celui de l'éditeur.
+
 ## Absence de garantie
 
 oxzed est un logiciel libre, distribué sous licence **MIT**, **sans aucune

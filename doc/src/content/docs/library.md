@@ -16,7 +16,7 @@ cargo doc --no-deps --open
 
 ## Add it to a project
 
-The crate is not published on crates.io; depend on the repository:
+The crate is on [crates.io](https://crates.io/crates/oxzed):
 
 ```toml
 [dependencies]

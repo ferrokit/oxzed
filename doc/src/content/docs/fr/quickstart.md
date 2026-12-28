@@ -246,8 +246,6 @@ nouveau conteneur.
   l'original est intact.
 - **Les dates sont conservées** : un fichier entre avec sa date de
   modification et ressort avec elle.
-- **Gardez une autre copie** de tout ce qui compte : ces commandes sont
-  jeunes.
 - **Une commande échoue avec un message et un code de retour non nul** ; `0`
   signifie qu'elle a fait ce qui était demandé. Chaque message est expliqué
   dans [Erreurs](/fr/usage/#erreurs).

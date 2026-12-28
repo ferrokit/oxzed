@@ -24,10 +24,8 @@ diverge sur [sept points](/fr/format/divergences/).
 
 **zedie**, *« .zed independent extractor »*, Loïc Dachary, 2017, écrit à partir
 de la spécification ci-dessus. Licence **GPL v3 ou ultérieure**. Il n'est **pas
-redistribué ici** : oxzed est sous licence MIT, et livrer un fichier GPL à ses
-côtés poserait une question de licence à chaque lecteur, sans aucun bénéfice.
-Le fichier est référencé depuis la page de Beucler, dont le lien figure
-ci-dessus.
+redistribué ici** ; le fichier est référencé depuis la page de Beucler, dont
+le lien figure ci-dessus.
 
 Ses **vecteurs de test** (PKCS#12, STREAM, CTS, IV de bloc de 512 octets) ont
 servi à valider chaque primitive indépendamment. Il raccourcit aussi les noms

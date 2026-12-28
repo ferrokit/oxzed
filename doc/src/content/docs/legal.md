@@ -84,6 +84,19 @@ offline, or that file sizes, dates and extensions are visible in clear. They are
 documented so that users can make informed decisions about how they use the
 format, not to facilitate unauthorised access.
 
+## No certification
+
+What ZED! is worth rests on its official stamps: a Common Criteria EAL3+
+evaluation and the approval for information marked *Diffusion Restreinte*,
+extended to EU Restricted and NATO Restricted, as the
+[SSTIC 2024 paper](/sources/#other-published-work) recalls. They cover Prim'X's
+software, not the file format.
+
+**None of them covers oxzed or the archives it writes.** An archive oxzed
+created or modified opens in the official client, and was still not produced
+by an approved product. Where a rule requires one, for information marked
+*Diffusion Restreinte* for instance, use the publisher's.
+
 ## No warranty
 
 oxzed is free software, distributed under the **MIT** licence, **without any

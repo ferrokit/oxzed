@@ -90,17 +90,10 @@ archives the client produced.
 
 ### Going all the way through the interface
 
-Opening an archive is not using it. The criterion had been "the client
-opens it without a warning", and two defects lived behind it:
-
-- the per-file seals were random, so the client opened oxzed's archives and
-  **refused to extract** their files;
-- one file in 256 had a [stream name](/format/encryption/#stream-name-of-a-file)
-  two characters short, so the client **did not show it**.
-
-Both were found the same way: have the client extract everything, and compare
-with the originals, file by file. The count of files is part of the
-comparison.
+Opening an archive is not using it: the client can open one without a
+warning and still refuse to extract a file, or not show it. Have the client
+extract everything, and compare with the originals, file by file. The count
+of files is part of the comparison.
 
 ### Comparing two oracle archives
 
@@ -108,17 +101,6 @@ Have the client produce two archives that differ by a single parameter. Whatever
 does not vary between them is a **constant**. An archive with three files and an
 archive with one file thus revealed that several values taken for counters are
 not.
-
-## Isolate one variable at a time
-
-:::danger[The costliest lesson]
-Twice, a conclusion was drawn from a test where two defects coexisted, and
-the effect of one was attributed to the other. A third time, an archive was
-declared "open" when only the password dialog had been seen.
-
-Each time, the correction came from redoing the test with **a single variable**
-and going **all the way** through opening.
-:::
 
 ## Level of evidence for each result
 

@@ -234,7 +234,6 @@ To cut someone off for good, create a new container.
   in its place: if anything fails, the original is untouched.
 - **Dates are kept**: a file goes in with its modification date and comes
   out with it.
-- **Keep another copy** of anything that matters: these commands are young.
 - **A command fails with a message and a non-zero exit status**; `0` means it
   did what was asked. Every message is explained in
   [Errors](/usage/#errors).

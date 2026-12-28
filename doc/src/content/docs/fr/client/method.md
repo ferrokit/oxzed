@@ -92,17 +92,10 @@ demande que des archives que le client a produites.
 
 ### Aller jusqu'au bout par l'interface
 
-Ouvrir une archive n'est pas l'utiliser. Le critère avait été « le client
-l'ouvre sans avertissement », et deux défauts se cachaient derrière :
-
-- les sceaux par fichier étaient aléatoires, si bien que le client ouvrait les
-  archives d'oxzed et **refusait d'extraire** leurs fichiers ;
-- un fichier sur 256 avait un [nom de flux](/fr/format/encryption/#nom-du-flux-dun-fichier)
-  trop court de deux caractères, si bien que le client **ne l'affichait pas**.
-
-Les deux ont été trouvés de la même façon : faire tout extraire au client, et
-comparer avec les originaux, fichier par fichier. Le nombre de fichiers fait
-partie de la comparaison.
+Ouvrir une archive n'est pas l'utiliser : le client peut en ouvrir une sans
+avertissement et refuser quand même d'extraire un fichier, ou ne pas
+l'afficher. Faire tout extraire au client, et comparer avec les originaux,
+fichier par fichier. Le nombre de fichiers fait partie de la comparaison.
 
 ### Comparaison de deux archives de l'oracle
 
@@ -110,18 +103,6 @@ Faire produire au client deux archives qui diffèrent par un seul paramètre. To
 ce qui ne varie pas entre elles est une **constante**. Une archive de trois
 fichiers et une archive d'un fichier ont ainsi révélé que plusieurs valeurs
 prises pour des compteurs n'en sont pas.
-
-## Isoler une variable à la fois
-
-:::danger[La leçon la plus coûteuse]
-Par deux fois, une conclusion a été tirée d'un test où deux défauts
-coexistaient, et l'effet de l'un a été attribué à l'autre. Une troisième fois,
-une archive a été déclarée « ouverte » alors que seule la boîte de dialogue du
-mot de passe avait été vue.
-
-À chaque fois, la correction est venue en refaisant le test avec **une seule
-variable** et en allant **jusqu'au bout** de l'ouverture.
-:::
 
 ## Niveau de preuve de chaque résultat
 

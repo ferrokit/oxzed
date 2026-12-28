@@ -114,6 +114,13 @@ and **ZED! FREE 2026.3.6**; no older version and no paid edition was tested.
 [The level of evidence for each result](https://aydev-fr.github.io/oxzed/client/method/#level-of-evidence-for-each-result) gives the detail and
 its limits. Keep another copy of anything that matters.
 
+**Trust.** What ZED! is worth rests on its official stamps: a Common Criteria
+EAL3+ evaluation and the approval for information marked *Diffusion
+Restreinte*, extended to EU Restricted and NATO Restricted. They cover
+Prim'X's software, not the file format. **None of them covers oxzed or the
+archives it writes.** Where a rule requires an approved product, use the
+publisher's.
+
 ## Roadmap
 
 Not started, in the order they are planned:
@@ -126,21 +133,14 @@ Not started, in the order they are planned:
 
 The [roadmap page](https://aydev-fr.github.io/oxzed/roadmap/) says what each one needs.
 
-## What the format holds in store
+## The format
 
 The [reverse-engineered 2017 specification](references/zed.md) remains reliable
-on the structure, but 2025 and 2026 archives depart from it on seven points, all
-documented and **established by observation**:
-
-| divergence | consequence |
-|---|---|
-| per-entry IV: `IV = files_iv XOR file_id` | the spec announces a shared IV; `zedie.py` cannot decrypt a 2025 archive |
-| OLEPS properties at indices 4/5/6 | the spec says 3/4; resolved through the dictionary, never by index |
-| `_ctlfile` version = `0200` | the spec says `0100`; the client **rejects** `0100` |
-| `is_dir` on **1 byte** | the spec announces a `uint32be` |
-| `login_md5` required | presented as a mere index, it is mandatory |
-| `_catalog` header | five constant fields absent from the spec |
-| undocumented fields | `801c0600` wrapped secondary key (it keys the integrity seals) and several constants, some of them required |
+on the structure, but 2025 and 2026 archives depart from it on seven points,
+a per-file IV among them. The documentation describes the format as the
+client writes it today, starting from the
+[overview](https://aydev-fr.github.io/oxzed/format/overview/), and lists the
+[differences](https://aydev-fr.github.io/oxzed/format/divergences/).
 
 ## Security
 
@@ -166,47 +166,7 @@ documented and **established by observation**:
   malformed hierarchy (orphan, cyclic, or with shared identifiers).
 - No network dependency, no telemetry.
 
-## Tests
-
-129 tests and 4 documentation examples, including:
-
-- **differential** tests against four archives from the 2025 client and five
-  from the 2026 one, byte for byte, including the six `_seals` digests of each,
-  the root digest of a three-segment container, and both per-file seals of
-  every file the 2026 client wrote;
-- **vectors** taken from `zedie.py` (PKCS#12, CTS, STREAM, chunk IV), from
-  RFC 4231 (HMAC-SHA-256), and for PBKDF2-HMAC-SHA-512 the published ones plus
-  a verifier written by the 2026 client;
-- **edge cases**: empty file, sizes 15/16/17 (CTS↔STREAM switch), 511/512/513
-  (chunk boundary), 100 KB compressible and incompressible, AES-256 round trips;
-- **hostile inputs**: archives truncated and corrupted at many offsets, path
-  traversal names, tricky Unicode, cyclic or orphan hierarchies, a directory
-  that is its own child, absurd counts, content larger than declared;
-- **modifications** (`tests/edit.rs`): after `add`, `rm`, `add-user`,
-  `rm-user` and `passwd`, every other file reads back as before and every seal
-  holds, on oxzed's archives and on a copy of one the 2026 client wrote; a
-  refused change leaves the archive byte for byte as it was;
-- **the library's own interface** (`tests/archive.rs`) and **the binary
-  itself** (`tests/cli.rs`): listing a hostile archive, refusing to overwrite,
-  refusing duplicate names, refusing a file whose stream was modified after
-  creation.
-
-Fixtures contain encrypted material and are **not versioned**; tests that depend
-on them skip themselves when they are absent, and still count as passed. See
-[`tests/README.md`](tests/README.md) for what they contain and how to regenerate
-them.
-
-```sh
-cargo fmt --check
-cargo clippy --all-targets
-cargo test
-cargo doc --no-deps
-```
-
-The same four run on every pull request
-([`.github/workflows/rust.yml`](.github/workflows/rust.yml)).
-
-## Repository
+## Development
 
 | | |
 |---|---|
@@ -220,15 +180,27 @@ The same four run on every pull request
 | `Dockerfile` | the two container images |
 
 ```sh
+cargo fmt --check
+cargo clippy --all-targets
+cargo test
+cargo doc --no-deps
+```
+
+The same four run on every pull request. The suite holds 129 tests and 4
+documentation examples: comparisons with archives the official client wrote,
+published test vectors, edge sizes, hostile inputs, and every command through
+the binary. The client's archives are **not versioned**: the tests that need
+them skip themselves when they are absent, and still count as passed.
+[`tests/README.md`](tests/README.md) says what they contain and how to
+regenerate them.
+
+```sh
 cd doc && npm install && npm run dev      # http://localhost:4321/oxzed/
 ```
 
-Every push to `main` rebuilds and redeploys the site through
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml). A tag `vX.Y.Z`
-publishes that version through
-[`.github/workflows/release.yml`](.github/workflows/release.yml): the binaries
-on the GitHub release, the images on ghcr.io, the crate on crates.io. Changes
-are listed in [`CHANGELOG.md`](CHANGELOG.md).
+A push to `main` redeploys the site, and a tag `vX.Y.Z` publishes that
+version: the binaries on the GitHub release, the images on ghcr.io, the crate
+on crates.io. Changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Legal notice
 
