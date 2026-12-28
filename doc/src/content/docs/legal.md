@@ -24,6 +24,14 @@ Technologies. "ZED!", "ZEDFREE" and "Prim'X" are trademarks of their
 respective owners. They are used here only to identify the file format and the
 software this project interoperates with.
 
+## Clean-room implementation
+
+oxzed follows a strict clean-room implementation policy. All container parsing
+and cryptographic behaviour is developed strictly from public technical
+standards, published research, independent open-source specifications and
+implementations, and black-box verification against the official client and
+test fixtures, without decompiling or copying proprietary Prim'X software.
+
 ## How the information was obtained
 
 The documentation draws on:

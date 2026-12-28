@@ -25,6 +25,16 @@ par elle**. « ZED! », « ZEDFREE » et « Prim'X » sont des marques de leurs
 propriétaires respectifs. Elles ne sont utilisées ici que pour identifier le
 format de fichier et le logiciel avec lesquels ce projet interopère.
 
+## Implémentation en salle blanche
+
+oxzed applique une politique stricte d'implémentation en salle blanche
+(*clean room*). Tout ce qui touche à la lecture du conteneur et au
+comportement cryptographique est développé strictement à partir de standards
+techniques publics, de travaux publiés, de spécifications et d'implémentations
+open source indépendantes, et d'une vérification en boîte noire face au client
+officiel et aux archives de test, sans décompiler ni copier le logiciel
+propriétaire de Prim'X.
+
 ## Comment les informations ont été obtenues
 
 La documentation s'appuie sur :
