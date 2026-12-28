@@ -62,7 +62,7 @@ by oxzed, under either password derivation, is opened without a warning and its
 files are **extracted byte for byte**, across the sizes where the format
 changes behaviour.
 
-This validates against the official engine the derivation at 32 bytes, the
+This validates against the official client the derivation at 32 bytes, the
 wrapping of a 32-byte archive key, and the encryption of names and contents in
 AES-256.
 

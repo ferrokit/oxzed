@@ -65,7 +65,7 @@ reçoit, quelle que soit leur taille de clé. Vérifié sur 2026.3.6 : une archi
 passe, est ouverte sans avertissement et ses fichiers sont **extraits octet pour
 octet**, sur toutes les tailles où le format change de comportement.
 
-Cela valide avec le moteur officiel la dérivation à 32 octets, l'enveloppement
+Cela valide avec le client officiel la dérivation à 32 octets, l'enveloppement
 d'une clé d'archive de 32 octets, et le chiffrement des noms et des contenus en
 AES-256.
 

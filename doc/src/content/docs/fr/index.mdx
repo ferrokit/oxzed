@@ -31,7 +31,7 @@ hero:
       variant: minimal
 ---
 
-import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
 <Aside type="caution" title="Interopérabilité uniquement">
 	oxzed est destiné aux archives qui vous appartiennent ou que vous êtes
@@ -52,10 +52,6 @@ la rétro-ingénierie de 2017.
 		Conteneur MS-CFB, métadonnées OLEPS, structures TLV, chiffrement AES par
 		blocs de 512 octets, accès par mot de passe dérivés avec PKCS#12 ou PBKDF2,
 		sceaux d'intégrité à clé.
-	</Card>
-	<Card title="Ce que 2017 ne disait pas" icon="warning">
-		Sept écarts entre la spécification de 2017 et les archives d'aujourd'hui,
-		dont un IV par fichier, qui rend l'extracteur de référence inopérant.
 	</Card>
 	<Card title="Le client" icon="laptop">
 		Le client gratuit, la façon dont chaque résultat est vérifié contre lui, et
@@ -91,12 +87,3 @@ version, et aucune édition payante, n'était disponible.
 
 La suite figure sur la [feuille de route](/fr/roadmap/) : accès par certificat
 RSA, montage d'un conteneur, interface graphique.
-
-{/* `href` is a component prop, not a Markdown link, so the base-links plugin
-    does not see it. Relative, like the hero actions above, for the same
-    reason: this page is the base root, so it resolves under any `base`. */}
-<LinkCard
-	title="Écarts avec la spécification de 2017"
-	description="Le résumé des constats : ce qui a changé, et comment cela a été établi."
-	href="format/divergences/"
-/>

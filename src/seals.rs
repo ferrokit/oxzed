@@ -126,8 +126,9 @@ pub const FILE_SEAL_BLOCK: usize = 512;
 /// a file or across files. Empty data has no block, so the XOR is 32 zero
 /// bytes.
 ///
-/// `tests/client_2026.rs` checks both seals of every file of archives that
-/// ZED! FREE 2026.3.6 wrote.
+/// The construction is the one the go-fde/zed project publishes (see the
+/// documentation's Sources page). `tests/client_2026.rs` checks both seals of
+/// every file of archives that ZED! FREE 2026.3.6 wrote.
 #[must_use]
 pub fn file_seal(seal_key: &[u8], file_id: &[u8], data: &[u8]) -> [u8; 32] {
     let mut combined = [0u8; 32];
@@ -379,8 +380,9 @@ pub fn build_stream(root: &[u8], created_at_filetime: [u8; 8]) -> Vec<u8> {
 /// Byte the client writes over the seal stream's payload before hashing the
 /// container, so that the digest does not cover itself.
 ///
-/// Not zero, not `0xff`: `0xa5`, over the 148 bytes of the payload. With it,
-/// `tests/seals.rs` reproduces the root digest of the client's archives.
+/// Not zero, not `0xff`: `0xa5`, over the 148 bytes of the payload, as the
+/// go-fde/zed project also describes. With it, `tests/seals.rs` reproduces
+/// the root digest of the client's archives.
 pub const MASK: u8 = 0xa5;
 
 /// Size of the payload the mask covers: the 8-byte header plus 140 bytes of

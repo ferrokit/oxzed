@@ -174,8 +174,10 @@ sceaux corrects partout ailleurs, le fichier s'extrait normalement.
 
 La mutation d'une archive du client, les autres sceaux étant recalculés
 (`research/reseal.rs`), montre laquelle des deux valeurs compte et qu'elle
-couvre le texte chiffré. La construction reproduit les deux valeurs sur chaque fichier de cinq archives écrites
-par ce client, 38 fichiers de 0 octet à 3 Mo, ce que vérifie
+couvre le texte chiffré. La construction est celle que publie le projet
+[go-fde/zed](https://github.com/go-fde/zed), voir
+[Sources](/fr/sources/#autres-travaux-publiés) ; elle reproduit les deux
+valeurs sur chaque fichier de cinq archives écrites par ce client, 38 fichiers de 0 octet à 3 Mo, ce que vérifie
 `tests/client_2026.rs`. Le fait que le client 2026 applique la même vérification
 aux archives déclarant les marqueurs de 2025.1.14 est la raison de croire que
 cette version utilise la même construction ; cela n'a pas été revérifié avec une

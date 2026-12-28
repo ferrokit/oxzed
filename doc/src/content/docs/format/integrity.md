@@ -170,7 +170,9 @@ everywhere else, the file extracts normally.
 
 Mutating a client archive with the other seals recomputed
 (`research/reseal.rs`) shows which of the two values matters and that it
-covers the ciphertext. The construction reproduces
+covers the ciphertext. The construction is the one the
+[go-fde/zed](https://github.com/go-fde/zed) project publishes, see
+[Sources](/sources/#other-published-work); it reproduces
 both values on every file of five archives written by that client, 38 files
 from 0 bytes to 3 MB, which `tests/client_2026.rs` checks. That the 2026
 client applies the same check to archives declaring the 2025.1.14 markers is

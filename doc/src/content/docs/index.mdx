@@ -31,7 +31,7 @@ hero:
       variant: minimal
 ---
 
-import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Aside, Card, CardGrid } from '@astrojs/starlight/components';
 
 <Aside type="caution" title="Interoperability only">
 	oxzed is meant for archives you own or are authorised to open, and always
@@ -52,10 +52,6 @@ reverse engineering.
 		MS-CFB container, OLEPS metadata, TLV structures, AES encryption in 512-byte
 		chunks, password access entries derived with PKCS#12 or PBKDF2, keyed
 		integrity seals.
-	</Card>
-	<Card title="What 2017 did not say" icon="warning">
-		Seven differences between the 2017 specification and today's archives,
-		including a per-file IV, which makes the reference extractor inoperative.
 	</Card>
 	<Card title="The client" icon="laptop">
 		The free client, how each result is checked against it, and the sandbox
@@ -91,12 +87,3 @@ version, and no paid edition, was available.
 
 What comes next is on the [roadmap](/roadmap/): access by RSA certificate,
 mounting a container, a graphical interface.
-
-{/* `href` is a component prop, not a Markdown link, so the base-links plugin
-    does not see it. Relative, like the hero actions above, for the same
-    reason: this page is the base root, so it resolves under any `base`. */}
-<LinkCard
-	title="Differences from the 2017 specification"
-	description="The summary of the findings: what changed, and how it was established."
-	href="format/divergences/"
-/>
