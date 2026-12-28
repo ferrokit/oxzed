@@ -79,6 +79,13 @@ An archive reveals a lot without a password:
 - a **half-anonymized name** for each file, which keeps the extension:
   `File1.txt`, `File2.bin`.
 
+The [SSTIC 2024 paper](/sources/#other-published-work), which studied the
+versions of 2023, lists more: the public keys of the recipients, the full
+original path of the archive (CVE-2023-50439; the 2025 and 2026 clients write
+`(none)` there), and, in archives made by the enterprise editions, the key
+file of their creator, whose private key is protected by a password only.
+None of the archives of ZED! FREE examined here holds such a key file.
+
 :::caution[The extension leaks]
 The half-anonymized name is stored **in clear** in the `_catalog`. It reveals
 each file's extension, its exact size before compression, and its dates. Only

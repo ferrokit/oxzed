@@ -32,6 +32,10 @@ Le masque ne dépend que de données déjà chiffrées : **chiffrement et
 déchiffrement sont la même opération** sur ce dernier bloc. Seule la partie CBC
 change de sens.
 
+L'[article du SSTIC 2024](/fr/sources/#autres-travaux-publiés) décrit le même
+mode sous le nom « AES-CBC-ZED » : du CBC pour les premiers blocs, puis quelque
+chose de proche de CFB pour le dernier.
+
 ## CTS
 
 Le *ciphertext stealing*, dans la variante **CBC-CS3** de l'addendum à la
@@ -142,3 +146,10 @@ trente caractères, et lit toujours le nom plus court en repli.
   des chiffrés différents, y compris au sein d'une même archive.
 - **L'intégrité** : CBC n'authentifie pas. C'est le rôle des
   [sceaux](/fr/format/integrity/), qui sont un mécanisme distinct.
+- **Un flux court en mode STREAM est malléable** : sous 16 octets, le flux
+  entier est le clair combiné par XOR à un masque qui ne dépend que de la clé
+  et de l'IV. Inverser un bit du chiffré inverse le même bit du contenu
+  compressé, comme le relève
+  l'[article du SSTIC 2024](/fr/sources/#autres-travaux-publiés). Le
+  [sceau par fichier](/fr/format/integrity/#une-paire-de-sceaux-par-fichier)
+  est ce que le client y oppose.

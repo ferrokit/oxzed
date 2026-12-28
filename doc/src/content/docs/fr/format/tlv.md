@@ -69,7 +69,7 @@ Dans les tableaux ci-dessous :
 | type | nom | valeur | origine |
 |---|---|---|---|
 | `00220300` | | 16 octets, aléatoires par archive | 2025 |
-| `00230400` | `archive_pathname` | nom initial ; `(none)` | spec |
+| `00230400` | `archive_pathname` | nom initial ; `(none)` dans les archives de 2025 et 2026. Des versions antérieures y stockaient le chemin d'origine complet, en clair (CVE-2023-50439, [SSTIC 2024](/fr/sources/#autres-travaux-publiés)) | spec |
 | `80250300` | | 16 octets, aléatoires par archive | 2025 |
 | `80270200` | `encryption_mode` | **103** STREAM, **104** CTS | spec |
 | `80260200` | `encryption_strength` | taille de clé **en octets** : 16 ou 32 | spec |

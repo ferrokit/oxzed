@@ -144,13 +144,38 @@ The entry as that client writes it, for an RSA-2048 certificate:
 | `80740500` | the archive key under RSA-OAEP, 256 bytes |
 | `807c0200` | 3 |
 | `00870200` | `0xa0` |
-| `00880500`, `00890500` | 256 bytes each, not identified; the second is one 16-byte value repeated |
+| `00890500` | one random 16-byte value, repeated to the size of the RSA modulus |
+| `00880500` | as many bytes, derived from `00890500`, see below |
 | `807d0500` | the certificate |
 | `00840500` | date the access was added |
 
 The client only accepts an end-entity certificate: one that is its own
 authority is refused ("Certificate is an Authority Certificate"). The free
 edition allows **two accesses** per container, of either kind.
+
+### The two blocks beside the certificate
+
+The [SSTIC 2024 paper](/sources/#other-published-work) describes how the
+client builds `00880500` and `00890500`, which it calls "unexplained fields":
+
+1. a random 16-byte block is drawn, and repeated up to the size of the RSA
+   modulus: that is `00890500`;
+2. it is encrypted with AES-CBC, under the archive key and a zero IV;
+3. the result is encrypted with the recipient's RSA public key, PKCS#1 v1.5;
+4. that result is encrypted again with AES-CBC, under the archive key and a
+   zero IV: that is `00880500`.
+
+Only someone who holds the archive key can derive the second block from the
+first; the RSA private key plays no part. The paper's author supposes a check
+of the knowledge of the secret when an archive is re-encrypted, and does not
+conclude.
+
+What oxzed has checked of this, on an archive of ZED! FREE 2026.3.6 with an
+RSA-2048 certificate: `00890500` is one 16-byte value repeated sixteen times.
+The chain itself is **not reproduced**: with a deterministic padding it does
+not give `00880500`, and a random padding cannot be checked without the
+private key. oxzed does not write these fields, having no certificate access
+to write.
 
 :::note
 oxzed lists certificate accesses and does not open an archive through one: it

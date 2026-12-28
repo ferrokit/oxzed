@@ -67,7 +67,7 @@ In the tables below:
 | type | name | value | origin |
 |---|---|---|---|
 | `00220300` | | 16 bytes, random per archive | 2025 |
-| `00230400` | `archive_pathname` | initial name; `(none)` | spec |
+| `00230400` | `archive_pathname` | initial name; `(none)` in the 2025 and 2026 archives. Earlier versions stored the full original path, in clear (CVE-2023-50439, [SSTIC 2024](/sources/#other-published-work)) | spec |
 | `80250300` | | 16 bytes, random per archive | 2025 |
 | `80270200` | `encryption_mode` | **103** STREAM, **104** CTS | spec |
 | `80260200` | `encryption_strength` | key size **in bytes**: 16 or 32 | spec |

@@ -281,6 +281,22 @@ The enumeration that failed on them had the right ingredients, key, `file_id`,
 stream, but not the shape: a digest per 512-byte block, XORed.
 :::
 
+## What the SSTIC 2024 paper reports
+
+The [paper](/sources/#other-published-work) studied the clients of 2023. On
+integrity it agrees with this page, and adds some history:
+
+- the seal stream appeared around 2021, and the clients of the time accepted
+  an archive **without** it, with no warning at opening. The clients of 2025
+  and 2026 do not: without it they report an alteration, see
+  [above](#the-alteration-warning);
+- removing the keyed digest from `_seals` disabled the protection of the
+  files and of their names, the client only warning at opening. This was
+  reported to the publisher and corrected (CVE-2023-50442);
+- its figure 11 shows the per-file value as an HMAC-SHA-256 over SHA-256
+  digests of numbered blocks combined by XOR, which is the construction of the
+  [per-file seals](#a-pair-of-seals-per-file) described here.
+
 ## What this implies
 
 - **The seals do not protect confidentiality.** Their absence or invalidity does

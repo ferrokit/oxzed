@@ -288,6 +288,23 @@ L'énumération qui avait échoué sur eux avait les bons ingrédients, clé,
 `file_id`, flux, mais pas la forme : un condensé par bloc de 512 octets, combinés par XOR.
 :::
 
+## Ce que rapporte l'article du SSTIC 2024
+
+L'[article](/fr/sources/#autres-travaux-publiés) a étudié les clients de 2023.
+Sur l'intégrité il concorde avec cette page, et ajoute un peu d'histoire :
+
+- le flux de sceau est apparu vers 2021, et les clients de l'époque
+  acceptaient une archive **sans** lui, sans avertissement à l'ouverture. Ceux
+  de 2025 et 2026 non : sans lui ils signalent une altération, voir
+  [plus haut](#lavertissement-daltération) ;
+- retirer le condensé à clé de `_seals` désactivait la protection des fichiers
+  et de leurs noms, le client se bornant à avertir à l'ouverture. Cela a été
+  signalé à l'éditeur et corrigé (CVE-2023-50442) ;
+- sa figure 11 montre la valeur par fichier comme un HMAC-SHA-256 sur des
+  condensés SHA-256 de blocs numérotés combinés par XOR, ce qui est la
+  construction des
+  [sceaux par fichier](#une-paire-de-sceaux-par-fichier) décrite ici.
+
 ## Ce que cela implique
 
 - **Les sceaux ne protègent pas la confidentialité.** Leur absence ou leur

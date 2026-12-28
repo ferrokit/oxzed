@@ -148,13 +148,40 @@ L'entrée telle que ce client l'écrit, pour un certificat RSA-2048 :
 | `80740500` | la clé d'archive sous RSA-OAEP, 256 octets |
 | `807c0200` | 3 |
 | `00870200` | `0xa0` |
-| `00880500`, `00890500` | 256 octets chacun, non identifiés ; le second est une même valeur de 16 octets répétée |
+| `00890500` | une valeur aléatoire de 16 octets, répétée jusqu'à la taille du module RSA |
+| `00880500` | autant d'octets, dérivés de `00890500`, voir plus bas |
 | `807d0500` | le certificat |
 | `00840500` | date d'ajout de l'accès |
 
 Le client n'accepte qu'un certificat d'entité finale : celui qui est sa propre
 autorité est refusé (« Certificate is an Authority Certificate »). L'édition
 gratuite autorise **deux accès** par conteneur, de l'un ou l'autre type.
+
+### Les deux blocs à côté du certificat
+
+L'[article du SSTIC 2024](/fr/sources/#autres-travaux-publiés) décrit comment
+le client construit `00880500` et `00890500`, qu'il appelle « champs
+inexpliqués » :
+
+1. un bloc aléatoire de 16 octets est tiré, puis répété jusqu'à la taille du
+   module RSA : c'est `00890500` ;
+2. il est chiffré en AES-CBC, sous la clé d'archive et un IV nul ;
+3. le résultat est chiffré avec la clé publique RSA du destinataire, en
+   PKCS#1 v1.5 ;
+4. ce résultat est chiffré à nouveau en AES-CBC, sous la clé d'archive et un
+   IV nul : c'est `00880500`.
+
+Seul qui détient la clé d'archive peut dériver le second bloc du premier ; la
+clé privée RSA n'intervient pas. L'auteur de l'article suppose une vérification
+de la connaissance du secret lors du rechiffrement d'une archive, sans
+conclure.
+
+Ce qu'oxzed en a vérifié, sur une archive de ZED! FREE 2026.3.6 avec un
+certificat RSA-2048 : `00890500` est une même valeur de 16 octets répétée seize
+fois. La chaîne elle-même n'est **pas reproduite** : avec un bourrage
+déterministe elle ne donne pas `00880500`, et un bourrage aléatoire ne peut pas
+être vérifié sans la clé privée. oxzed n'écrit pas ces champs, n'ayant pas
+d'accès par certificat à écrire.
 
 :::note
 oxzed liste les accès par certificat et n'ouvre pas une archive par leur

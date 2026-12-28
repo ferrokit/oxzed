@@ -32,6 +32,10 @@ The mask depends only on already-encrypted data: **encryption and decryption
 are the same operation** on this last block. Only the CBC part changes
 direction.
 
+The [SSTIC 2024 paper](/sources/#other-published-work) describes the same
+mode under the name "AES-CBC-ZED": CBC for the first blocks, then something
+close to CFB for the last one.
+
 ## CTS
 
 Ciphertext stealing, the **CBC-CS3** variant from the NIST SP 800-38A
@@ -140,3 +144,10 @@ characters, and still reads the shorter name as a fallback.
   including within the same archive.
 - **Integrity**: CBC does not authenticate. That is the role of the
   [seals](/format/integrity/), which are a separate mechanism.
+- **A short stream in STREAM mode is malleable**: under 16 bytes, the whole
+  stream is the plaintext XORed with a mask that depends on the key and the
+  IV alone. Flipping a bit of the ciphertext flips the same bit of the
+  compressed content, as the
+  [SSTIC 2024 paper](/sources/#other-published-work) points out. The
+  [per-file seal](/format/integrity/#a-pair-of-seals-per-file) is what the
+  client opposes to that.

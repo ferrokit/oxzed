@@ -83,6 +83,14 @@ Une archive révèle beaucoup sans mot de passe :
 - un **nom semi-anonymisé** pour chaque fichier, qui conserve l'extension :
   `File1.txt`, `File2.bin`.
 
+L'[article du SSTIC 2024](/fr/sources/#autres-travaux-publiés), qui a étudié
+les versions de 2023, en liste davantage : les clés publiques des destinataires,
+le chemin d'origine complet de l'archive (CVE-2023-50439 ; les clients de 2025
+et 2026 y écrivent `(none)`), et, dans les archives produites par les éditions
+entreprise, le fichier de clés de leur créateur, dont la clé privée n'est
+protégée que par un mot de passe. Aucune des archives de ZED! FREE examinées
+ici ne contient un tel fichier de clés.
+
 :::caution[L'extension fuit]
 Le nom semi-anonymisé est stocké **en clair** dans le `_catalog`. Il révèle
 l'extension de chaque fichier, sa taille exacte avant compression et ses dates.
