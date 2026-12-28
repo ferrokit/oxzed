@@ -72,16 +72,16 @@ The package is proprietary and is not redistributed with this project.
 
 ## The diagnostic tools
 
-Examples and tools in the repository, kept because they are how several
+Research programs and tools in the repository, kept because they are how several
 results were obtained and the way to re-obtain or extend them:
 
 | tool | role |
 |---|---|
-| `examples/seal_check.rs` | recomputes an archive's root digest and compares it with the stored one |
-| `examples/reseal.rs` | patches bytes of an archive and reseals it, so the client's reaction can be attributed to the patch and not to a broken seal |
-| `examples/tlv_tree.rs` | prints the TLV tree of the `_ctlfile` and the `_catalog` |
-| `examples/rebuild.rs` | rebuilds an archive applying **one** mutation at a time, so the client's reaction can be attributed to that single change |
-| `examples/seal_search.rs` | enumerates a space of keys, messages and constructions against the fixtures; this is what settled the [seal derivation](/format/integrity/), and it documents the space its negative results are bounded by |
+| `research/seal_check.rs` | recomputes an archive's root digest and compares it with the stored one |
+| `research/reseal.rs` | patches bytes of an archive and reseals it, so the client's reaction can be attributed to the patch and not to a broken seal |
+| `research/tlv_tree.rs` | prints the TLV tree of the `_ctlfile` and the `_catalog` |
+| `research/rebuild.rs` | rebuilds an archive applying **one** mutation at a time, so the client's reaction can be attributed to that single change |
+| `research/seal_search.rs` | enumerates a space of keys, messages and constructions against the fixtures; this is what settled the [seal derivation](/format/integrity/), and it documents the space its negative results are bounded by |
 
 ## Libraries
 
@@ -95,6 +95,8 @@ primitives:
 | `sha1`, `sha2`, `md-5` | hash functions (RustCrypto) |
 | `flate2` | zlib |
 | `zeroize` | wiping secrets from memory |
+| `getrandom` | random bytes from the system, for keys, salts and IVs |
+| `hex`, `thiserror` | hexadecimal names, error messages |
 
 Only the STREAM and CTS end-of-stream handlers, the PKCS#12 and PBKDF2
 derivations, HMAC and the OLEPS format are implemented in the project.

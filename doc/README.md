@@ -20,3 +20,16 @@ hast plugin, prefixes those with the base at build time.
 Component props and YAML frontmatter never reach that plugin, so the hero
 actions and `<LinkCard>` in `src/content/docs/index.mdx` use relative links
 instead. Starlight prefixes its own navigation and assets on its own.
+
+## Two languages
+
+The site is in English, the default, and in French. An English page is
+`src/content/docs/<page>.md`, served at `/oxzed/<page>/`; its French
+translation is `src/content/docs/fr/<page>.md`, served at `/oxzed/fr/<page>/`.
+A page without a translation is shown in English with a notice.
+
+- English is the reference: change it first, then the French page.
+- Links between French pages start with `/fr/`, as in `](/fr/format/tlv/)`.
+- Commands, their output, error messages, tags and file names stay as the
+  tool prints them, in both languages.
+- The sidebar labels are translated in `astro.config.mjs`.

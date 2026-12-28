@@ -21,9 +21,9 @@ fn tmp(name: &str) -> std::path::PathBuf {
 }
 
 /// Creates an archive, reads it back, and checks every file byte for byte.
-fn round_trip(archive_name: &str, inputs: Vec<Input>) {
+fn round_trip(archive_name: &str, inputs: &[Input]) {
     let path = tmp(archive_name);
-    oxzed::create::create(&path, "witness", PASSWORD, &inputs).expect("creation");
+    oxzed::create::create(&path, "witness", PASSWORD, inputs).expect("creation");
 
     let meta = oxzed::read_metadata(&path).expect("metadata");
     assert_eq!(meta.entries.len(), inputs.len(), "number of entries");
@@ -31,7 +31,7 @@ fn round_trip(archive_name: &str, inputs: Vec<Input>) {
     let key = extract::unlock(&meta, None, PASSWORD).expect("unlock");
     let mut container = oxzed::cfb::Container::open(&path).expect("container");
 
-    for input in &inputs {
+    for input in inputs {
         let entry = meta
             .entries
             .iter()
@@ -86,7 +86,7 @@ fn sizes_around_boundaries() {
             modified: None,
         })
         .collect();
-    round_trip("boundaries.zed", inputs);
+    round_trip("boundaries.zed", &inputs);
 }
 
 #[test]
@@ -118,7 +118,7 @@ fn compressible_and_incompressible_contents() {
             modified: None,
         },
     ];
-    round_trip("compression.zed", inputs);
+    round_trip("compression.zed", &inputs);
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn unicode_and_long_filenames() {
             modified: None,
         },
     ];
-    round_trip("names.zed", inputs);
+    round_trip("names.zed", &inputs);
 }
 
 #[test]
@@ -170,20 +170,13 @@ fn archive_with_many_files() {
             modified: None,
         })
         .collect();
-    round_trip("many.zed", inputs);
+    round_trip("many.zed", &inputs);
 }
 
 #[test]
 fn single_large_file() {
     // ~400 KB incompressible: several hundred chunks, including a partial one.
-    round_trip(
-        "large.zed",
-        vec![Input {
-            name: "large.bin".into(),
-            data: pattern(400_000),
-            modified: None,
-        }],
-    );
+    round_trip("large.zed", &[Input::new("large.bin", pattern(400_000))]);
 }
 
 /// Two files with identical contents must produce **different** streams,
@@ -293,8 +286,13 @@ fn aes256_sizes_around_boundaries() {
         .collect();
 
     let path = tmp("aes256.zed");
-    oxzed::create::create_with(&path, "witness", PASSWORD, &inputs, KeySize::Aes256)
-        .expect("AES-256 creation");
+    oxzed::create::create_with(
+        &path,
+        PASSWORD,
+        &inputs,
+        &oxzed::create::Options::new("witness").key_size(KeySize::Aes256),
+    )
+    .expect("AES-256 creation");
 
     let meta = oxzed::read_metadata(&path).expect("metadata");
     assert_eq!(
@@ -338,7 +336,13 @@ fn aes128_and_aes256_coexist() {
             data: data.clone(),
             modified: None,
         }];
-        oxzed::create::create_with(&path, "u", PASSWORD, &inputs, size).expect("creation");
+        oxzed::create::create_with(
+            &path,
+            PASSWORD,
+            &inputs,
+            &oxzed::create::Options::new("u").key_size(size),
+        )
+        .expect("creation");
 
         let meta = oxzed::read_metadata(&path).expect("metadata");
         assert_eq!(meta.global.strength_bytes, expected);

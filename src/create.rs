@@ -9,9 +9,26 @@
 //! - the seal stream, whose root digest covers the whole container, likewise,
 //!   see [`crate::seals`] for the formula and how it was established.
 //!
-//! The seal stream is emitted by default. Without it the client reports an
-//! alteration, so [`Options::seal_stream`] exists to reproduce that older
-//! behaviour, not as a setting worth changing.
+//! The seal stream is always written: without it the client reports an
+//! alteration.
+//!
+//! The archive is written beside its destination and renamed into place once
+//! it is complete, so an interrupted creation leaves no half-written file
+//! under the requested name.
+//!
+//! ```
+//! use oxzed::create::{create, Input};
+//!
+//! # fn main() -> oxzed::Result<()> {
+//! # let dir = std::env::temp_dir().join(format!("oxzed-doc-create-{}", std::process::id()));
+//! # std::fs::create_dir_all(&dir)?;
+//! # let path = dir.join("secret.zed");
+//! let files = [Input::new("notes.txt", b"hello".to_vec())];
+//! create(&path, "alice", "the password", &files)?;
+//! # std::fs::remove_dir_all(&dir)?;
+//! # Ok(())
+//! # }
+//! ```
 //!
 //! A [`Template`] read from a reference archive adds the auxiliary property
 //! set, which makes the third seal pair computable: six digests rather than
@@ -22,29 +39,43 @@
 //! the client opens and extracts ours. All of it rests on two versions of the
 //! free client, ZED! FREE 2025.1.14 and 2026.3.6.
 
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 
 use zeroize::Zeroizing;
 
+use crate::atomic::Existing;
 use crate::crypto::kdf;
-use crate::crypto::{self, EncryptionMode, HashFunc};
+use crate::crypto::{self, Derivation, EncryptionMode};
 use crate::error::{Error, Result};
-use crate::meta::{T_ACCESSLIST, T_ARCHIVE_EXTRAPROPS, T_FILEPROPS, T_PASSWORDUSER};
-use crate::tlv::Tag;
+use crate::meta::{
+    T_ACCESSLIST, T_ARCHIVE_CREATEDWITH, T_ARCHIVE_CREATIONTIME, T_ARCHIVE_EXTRAPROPS,
+    T_ARCHIVE_PATHNAME, T_ENCRYPTION_MODE, T_ENCRYPTION_STRENGTH, T_FILENAME_CIPHERTEXT,
+    T_FILENAME_HALFANON, T_FILEPROPS, T_FILES_IV, T_FILES_KEY_CIPHERTEXT, T_FILE_ID,
+    T_FILE_LASTWRITETIME, T_FILE_SIZE, T_LOGIN, T_PARENT_DIRECTORY_ID, T_PASSWORDUSER,
+    T_PBA_CHECKSUM, T_PBA_ITER, T_PBA_SALT, T_PBE_ITER, T_PBE_SALT, T_PKCS12_HASHFUNC, T_PRIV1,
+    T_PRIV2, T_USER_CREATIONTIME,
+};
+use crate::seals::{T_BLOCK_1C, T_WRAPPED_KEY, T_WRAP_IV};
+use crate::tlv::{field, Tag};
 
 /// Archive key size.
 ///
 /// ZED! FREE only emits AES-128, but can read AES-256. The size is not a
 /// setting of its user interface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeySize {
+    /// 128 bits: what the free edition of the client writes.
     Aes128,
+    /// 256 bits: what the free edition reads but does not write.
     Aes256,
 }
 
 impl KeySize {
     /// Size in bytes, as written in `encryption_strength`.
+    #[must_use]
     pub fn bytes(self) -> usize {
         match self {
             Self::Aes128 => 16,
@@ -53,23 +84,61 @@ impl KeySize {
     }
 }
 
-/// Parameters taken from what ZED! FREE 2025.1 produces.
-///
-/// These iteration counts are those observed on `tests/fixtures/test1.zed`,
-/// and ZED! FREE 2026.3.6 writes the same ones.
+// Parameters taken from what ZED! FREE 2025.1 produces. The iteration counts
+// are those observed on `tests/fixtures/test1.zed`, and ZED! FREE 2026.3.6
+// writes the same ones.
+
+/// Iterations of the derivation that yields the key wrapping the archive key.
 const PBE_ITER: u32 = 100_000;
+/// Iterations of the derivation that yields the password verifier.
 const PBA_ITER: u32 = 200_000;
+/// How names and contents are encrypted.
 const MODE: EncryptionMode = EncryptionMode::CbcCts;
+/// The code of [`MODE`], as `encryption_mode` stores it.
 const MODE_CODE: u32 = 104;
 
 /// A file to put in the archive.
+#[derive(Clone)]
 pub struct Input {
+    /// The name the file is stored under, a single path component: no
+    /// separator, no `..`, no control character.
     pub name: String,
+    /// The content.
     pub data: Vec<u8>,
     /// When the file was last modified, as a Unix timestamp: recorded as
     /// its last-write date, as the client does. `None` records the moment
     /// it is added.
     pub modified: Option<i64>,
+}
+
+impl std::fmt::Debug for Input {
+    // The content is what the archive is there to protect: its size only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Input")
+            .field("name", &self.name)
+            .field("len", &self.data.len())
+            .field("modified", &self.modified)
+            .finish()
+    }
+}
+
+impl Input {
+    /// A file dated at the moment it is added.
+    #[must_use]
+    pub fn new(name: impl Into<String>, data: Vec<u8>) -> Self {
+        Input {
+            name: name.into(),
+            data,
+            modified: None,
+        }
+    }
+
+    /// Records `unix` as the file's last-write date, a Unix timestamp.
+    #[must_use]
+    pub fn modified(mut self, unix: i64) -> Self {
+        self.modified = Some(unix);
+        self
+    }
 }
 
 /// Fills a buffer with random bytes.
@@ -80,15 +149,6 @@ fn fill(buf: &mut [u8]) -> Result<()> {
     getrandom::fill(buf).map_err(|e| Error::Rng(e.to_string()))
 }
 
-/// Encodes a TLV field.
-pub(crate) fn tlv(tag: Tag, value: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(8 + value.len());
-    out.extend_from_slice(&tag.0);
-    out.extend_from_slice(&(value.len() as u32).to_be_bytes());
-    out.extend_from_slice(value);
-    out
-}
-
 fn utf16(s: &str) -> Vec<u8> {
     s.encode_utf16().flat_map(u16::to_le_bytes).collect()
 }
@@ -97,7 +157,7 @@ fn utf16(s: &str) -> Vec<u8> {
 fn filetime(unix: i64) -> [u8; 8] {
     const EPOCH_DELTA: i64 = 11_644_473_600;
     // A date before 1601 has no FILETIME: it is recorded as that origin.
-    (((unix + EPOCH_DELTA).max(0) as u64).saturating_mul(10_000_000)).to_le_bytes()
+    ((unix.saturating_add(EPOCH_DELTA).max(0) as u64).saturating_mul(10_000_000)).to_le_bytes()
 }
 
 pub(crate) fn now_unix() -> i64 {
@@ -108,19 +168,10 @@ pub(crate) fn now_unix() -> i64 {
 
 /// Builds a `passworduser` entry wrapping `archive_key`.
 ///
-/// Exposed so that the `examples/rebuild.rs` diagnostic tool can replace the
-/// access list of a real archive with ours, and thus isolate where a rejection
-/// by the official client comes from.
-pub fn build_password_access(
-    login: &str,
-    password: &str,
-    archive_key: &[u8],
-    created_at: i64,
-) -> Result<Vec<u8>> {
-    build_password_access_with(HashFunc::Sha256, login, password, archive_key, created_at)
-}
-
-/// Same, under the chosen password derivation.
+/// Public for programs that rebuild an access list by hand, such as the
+/// `research/rebuild.rs` diagnostic tool; [`create`] and
+/// [`add_password_access`](crate::edit::add_password_access) are what an
+/// application calls.
 ///
 /// Two fields follow the derivation, as observed on what each client writes:
 ///
@@ -129,25 +180,18 @@ pub fn build_password_access(
 /// | ZED! FREE 2025.1.14, PKCS#12 SHA-256 | 12 | 22 |
 /// | ZED! FREE 2026.3.6, PBKDF2 HMAC-SHA-512 | 43 | 43 |
 ///
-/// PKCS#12 SHA-1 is a derivation the format can express and oxzed can read,
-/// but no client was seen writing it, so it is refused here.
-pub fn build_password_access_with(
-    derivation: HashFunc,
-    login: &str,
-    password: &str,
-    archive_key: &[u8],
-    created_at: i64,
-) -> Result<Vec<u8>> {
-    build_password_access_as(derivation, login, password, archive_key, created_at, true)
-}
-
-/// Same, choosing whether the access administers the archive.
+/// `admin` says whether the access administers the archive. The access an
+/// archive is created with carries `priv1` = 1 and `00830200` = 2; a user the
+/// client adds afterwards carries neither field, as observed on an archive
+/// ZED! FREE 2026.3.6 gave a second password access.
 ///
-/// The access an archive is created with carries `priv1` = 1 and `00830200`
-/// = 2. A user the client adds afterwards carries neither field, as observed
-/// on an archive ZED! FREE 2026.3.6 gave a second password access.
-pub fn build_password_access_as(
-    derivation: HashFunc,
+/// # Errors
+///
+/// [`Error::UnsupportedValue`] for PKCS#12 SHA-1, a derivation the format can
+/// express and oxzed can read, but that no client was seen writing; and
+/// [`Error::Rng`] when the system has no random source.
+pub fn build_password_access(
+    derivation: Derivation,
     login: &str,
     password: &str,
     archive_key: &[u8],
@@ -155,9 +199,9 @@ pub fn build_password_access_as(
     admin: bool,
 ) -> Result<Vec<u8>> {
     let (field_75, hashfunc_code): (u32, u32) = match derivation {
-        HashFunc::Sha256 => (12, 22),
-        HashFunc::Pbkdf2Sha512 => (43, 43),
-        HashFunc::Sha1 => {
+        Derivation::Pkcs12Sha256 => (12, 22),
+        Derivation::Pbkdf2Sha512 => (43, 43),
+        Derivation::Pkcs12Sha1 => {
             return Err(Error::UnsupportedValue {
                 field: "pkcs12_hashfunc",
                 value: 21,
@@ -184,62 +228,46 @@ pub fn build_password_access_as(
     let user_iv = derived.iv;
     let user_key = derived.key;
 
-    // The archive key is the only element padded with PKCS#7.
-    let mut padded = Zeroizing::new(archive_key.to_vec());
-    let pad = 16 - (padded.len() % 16);
-    padded.extend(std::iter::repeat_n(pad as u8, pad));
+    // Wrapped keys are the only elements padded, with PKCS#7: this one and
+    // the secondary key of the `801c0600` block.
+    let padded = crate::extract::pad_pkcs7(archive_key);
     let files_key_ciphertext = crypto::block::cbc_encrypt(&user_key, &user_iv, &padded)?;
 
     let mut access = Vec::new();
-    access.extend(tlv(Tag::new([0x80, 0x71, 0x04, 0x00]), &utf16(login)));
+    access.extend(field(T_LOGIN, &utf16(login)));
     // login_md5: MD5 of the login encoded in UTF-16LE, without a trailing NUL.
     // A documented field that the spec presents as a mere index; it is in fact
     // **required**: without it, the official client rejects the archive
     // before even asking for the password.
     {
         use md5::Digest;
-        access.extend(tlv(
+        access.extend(field(
             Tag::new([0x80, 0x72, 0x03, 0x00]),
             &md5::Md5::digest(utf16(login)),
         ));
     }
     if admin {
-        access.extend(tlv(Tag::new([0x80, 0x7e, 0x01, 0x00]), &[1])); // priv1: admin
-        access.extend(tlv(Tag::new([0x00, 0x83, 0x02, 0x00]), &2u32.to_be_bytes()));
+        access.extend(field(T_PRIV1, &[1])); // priv1: admin
+        access.extend(field(T_PRIV2, &2u32.to_be_bytes()));
     }
-    access.extend(tlv(
-        Tag::new([0x80, 0x74, 0x05, 0x00]),
-        &files_key_ciphertext,
-    ));
-    access.extend(tlv(
+    access.extend(field(T_FILES_KEY_CIPHERTEXT, &files_key_ciphertext));
+    access.extend(field(
         Tag::new([0x80, 0x75, 0x02, 0x00]),
         &field_75.to_be_bytes(),
     ));
-    access.extend(tlv(Tag::new([0x80, 0x76, 0x05, 0x00]), &pbe_salt));
-    access.extend(tlv(
-        Tag::new([0x80, 0x77, 0x02, 0x00]),
-        &PBE_ITER.to_be_bytes(),
-    ));
-    access.extend(tlv(
-        Tag::new([0x80, 0x78, 0x02, 0x00]),
-        &hashfunc_code.to_be_bytes(),
-    ));
-    access.extend(tlv(Tag::new([0x80, 0x79, 0x05, 0x00]), &pba_checksum));
-    access.extend(tlv(Tag::new([0x80, 0x7a, 0x05, 0x00]), &pba_salt));
-    access.extend(tlv(
-        Tag::new([0x80, 0x7b, 0x02, 0x00]),
-        &PBA_ITER.to_be_bytes(),
-    ));
-    access.extend(tlv(
+    access.extend(field(T_PBE_SALT, &pbe_salt));
+    access.extend(field(T_PBE_ITER, &PBE_ITER.to_be_bytes()));
+    access.extend(field(T_PKCS12_HASHFUNC, &hashfunc_code.to_be_bytes()));
+    access.extend(field(T_PBA_CHECKSUM, &pba_checksum));
+    access.extend(field(T_PBA_SALT, &pba_salt));
+    access.extend(field(T_PBA_ITER, &PBA_ITER.to_be_bytes()));
+    access.extend(field(
         Tag::new([0x80, 0x7c, 0x02, 0x00]),
         &102u32.to_be_bytes(),
     ));
-    access.extend(tlv(
-        Tag::new([0x00, 0x84, 0x05, 0x00]),
-        &filetime(created_at),
-    ));
+    access.extend(field(T_USER_CREATIONTIME, &filetime(created_at)));
 
-    Ok(tlv(T_PASSWORDUSER, &access))
+    Ok(field(T_PASSWORDUSER, &access))
 }
 
 /// The **auxiliary property set** of a reference archive, copied verbatim.
@@ -255,6 +283,8 @@ pub fn build_password_access_as(
 /// With a template, the `prop0005` seal pair becomes computable, so all six
 /// `_seals` digests are emitted rather than four. The client does not require
 /// it: that was tested both ways.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Template {
     /// Path of the auxiliary storage, e.g. `\u{5}Rydaaaqa...`.
     pub aux_storage: String,
@@ -262,16 +292,18 @@ pub struct Template {
     pub contents: Vec<u8>,
     /// Its `prop0005` stream, the object the third seal pair covers.
     pub prop0005: Vec<u8>,
-    /// Root digest of the reference's seal stream, if it has one.
-    pub seal_root: Option<Vec<u8>>,
 }
 
 impl Template {
-    /// Reads the auxiliary property set and the seal root of a reference
-    /// archive. Needs no password: none of this is encrypted with the archive
-    /// key.
-    pub fn read(path: &Path) -> Result<Self> {
-        let mut container = crate::cfb::Container::open(path)?;
+    /// Reads the auxiliary property set of a reference archive. Needs no
+    /// password: none of this is encrypted with the archive key.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::MissingStream`] when the archive has no auxiliary property
+    /// set, which is the case of every archive oxzed wrote without one.
+    pub fn read(path: impl AsRef<Path>) -> Result<Self> {
+        let mut container = crate::cfb::Container::open(path.as_ref())?;
         let paths = container.stream_paths();
 
         let find = |needle: &str| -> Option<String> {
@@ -301,15 +333,10 @@ impl Template {
         let prop0005 = read(&prop_path)?;
         let contents = read(&contents_path)?;
 
-        let seal_root = find(SEAL_STREAM)
-            .and_then(|p| container.read_stream(&p).ok().flatten())
-            .and_then(|s| crate::seals::stream_root(&s));
-
         Ok(Template {
             aux_storage,
             contents,
             prop0005,
-            seal_root,
         })
     }
 }
@@ -317,91 +344,127 @@ impl Template {
 /// Name of the seal stream, at the container's root.
 pub const SEAL_STREAM: &str = "~zedCFSTG_PGI_SEAL_STREAM";
 
-/// What to put in an archive beyond the minimum oxzed can build alone.
+/// How an archive is created: who opens it, and with which parameters.
 ///
-/// The fields exist so that the official client's reaction can be bisected
-/// **one variable at a time**. That bisection is done: the client requires the
-/// seal stream and does not require the auxiliary property set.
+/// ```
+/// use oxzed::create::{KeySize, Options};
+/// use oxzed::crypto::Derivation;
+///
+/// let options = Options::new("alice")
+///     .key_size(KeySize::Aes256)
+///     .derivation(Derivation::Pbkdf2Sha512);
+/// ```
+#[derive(Debug, Clone)]
 pub struct Options {
-    pub login: String,
-    pub key_size: KeySize,
-    /// Password derivation of the access entry.
-    ///
-    /// [`HashFunc::Sha256`] by default, what ZED! FREE 2025.1.14 writes and
-    /// what 2026.3.6 still reads. [`HashFunc::Pbkdf2Sha512`] is what 2026.3.6
-    /// writes itself; an older client is not expected to read it.
-    pub derivation: HashFunc,
-    /// Auxiliary property set and seal root, copied from a reference archive.
-    pub template: Option<Template>,
-    /// Emit the seal stream, sealed over the finished container.
-    ///
-    /// On by default: without it the official client reports an alteration and
-    /// opens the archive read-only, which defeats the point of writing one.
-    /// Nothing in the command line turns it off: it exists for the tests that
-    /// compare both behaviours.
-    #[doc(hidden)]
-    pub seal_stream: bool,
-    /// Store names [`extract::safe_filename`](crate::extract::safe_filename)
-    /// refuses, such as `../x`. Off by default, and nothing in the command
-    /// line turns it on: it exists to build the hostile archives the
-    /// extraction tests need.
-    #[doc(hidden)]
-    pub unchecked_names: bool,
+    login: String,
+    key_size: KeySize,
+    derivation: Derivation,
+    template: Option<Template>,
+    overwrite: bool,
+    unchecked_names: bool,
 }
 
-impl Default for Options {
-    fn default() -> Self {
+impl Options {
+    /// Options for an archive opened with `login`: AES-128 and the PKCS#12
+    /// SHA-256 derivation, what both client versions read.
+    #[must_use]
+    pub fn new(login: impl Into<String>) -> Self {
         Options {
-            login: "user".into(),
+            login: login.into(),
             key_size: KeySize::Aes128,
-            derivation: HashFunc::Sha256,
+            derivation: Derivation::Pkcs12Sha256,
             template: None,
-            seal_stream: true,
+            overwrite: true,
             unchecked_names: false,
         }
     }
+
+    /// The size of the archive key.
+    ///
+    /// **AES-256 is not validated against an archive produced by an official
+    /// client**: the free edition writes 128 bits only. It is checked by
+    /// round trip, and by reading back in the official client, which reads
+    /// what it cannot write.
+    #[must_use]
+    pub fn key_size(mut self, key_size: KeySize) -> Self {
+        self.key_size = key_size;
+        self
+    }
+
+    /// The password derivation of the access entry.
+    ///
+    /// [`Derivation::Pkcs12Sha256`] by default, what ZED! FREE 2025.1.14 writes and
+    /// what 2026.3.6 still reads. [`Derivation::Pbkdf2Sha512`] is what 2026.3.6
+    /// writes itself; an older client is not expected to read it.
+    #[must_use]
+    pub fn derivation(mut self, derivation: Derivation) -> Self {
+        self.derivation = derivation;
+        self
+    }
+
+    /// Copies the auxiliary property set of a reference archive, which makes
+    /// the third seal pair computable. The client does not require it.
+    #[must_use]
+    pub fn template(mut self, template: Template) -> Self {
+        self.template = Some(template);
+        self
+    }
+
+    /// Whether a file already at the destination is replaced, which is the
+    /// default, as for [`std::fs::write`]. With `false`, creation fails with
+    /// [`Error::AlreadyExists`] instead, including when the file appears
+    /// while the archive is being written.
+    #[must_use]
+    pub fn overwrite(mut self, overwrite: bool) -> Self {
+        self.overwrite = overwrite;
+        self
+    }
+
+    /// Stores names [`safe_filename`](crate::extract::safe_filename) refuses,
+    /// such as `../x`. Nothing in the command line turns it on: it exists to
+    /// build the hostile archives the extraction tests need.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn unchecked_names(mut self) -> Self {
+        self.unchecked_names = true;
+        self
+    }
 }
 
-/// Creates a password-protected archive, in AES-128.
+/// Creates a password-protected archive with the default [`Options`].
 ///
-/// This is the only size the available oracle produces; see [`create_with`]
-/// for AES-256.
-pub fn create(path: &Path, login: &str, password: &str, inputs: &[Input]) -> Result<()> {
-    create_with(path, login, password, inputs, KeySize::Aes128)
-}
-
-/// Creates an archive with the requested key size.
+/// # Errors
 ///
-/// **AES-256 is not validated against an archive produced by an official
-/// client**: the reference client is limited to 128 bits. It is checked by
-/// round trip, and by reading back in the official client, which can read
-/// what it cannot write.
-pub fn create_with(
-    path: &Path,
-    login: &str,
-    password: &str,
-    inputs: &[Input],
-    key_size: KeySize,
-) -> Result<()> {
-    create_full(
-        path,
-        password,
-        inputs,
-        &Options {
-            login: login.to_string(),
-            key_size,
-            ..Options::default()
-        },
-    )
+/// Those of [`create_with`].
+pub fn create(path: impl AsRef<Path>, login: &str, password: &str, inputs: &[Input]) -> Result<()> {
+    create_with(path, password, inputs, &Options::new(login))
 }
 
-/// Creates an archive with every option, including the material copied from a
-/// reference archive.
+/// Creates a password-protected archive.
 ///
 /// Every input lands at the archive's root, so two inputs with the same name
 /// are refused: the archive would hold two entries no file system can restore
 /// side by side, and extracting it would silently keep only one.
-pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options) -> Result<()> {
+///
+/// The file is written beside `path` and renamed into place once complete:
+/// nothing is left there by a creation that fails. A file already at `path`
+/// is replaced, keeping its permissions, unless [`Options::overwrite`] says
+/// otherwise; a symbolic link is followed.
+///
+/// # Errors
+///
+/// [`Error::BadLogin`], [`Error::UnusableName`] and [`Error::DuplicateName`]
+/// before anything is written; [`Error::UnsupportedValue`] for a derivation
+/// oxzed does not write; [`Error::AlreadyExists`] and [`Error::ReadOnly`] for
+/// a destination that is not to be replaced; [`Error::Io`] when the file
+/// cannot be written.
+pub fn create_with(
+    path: impl AsRef<Path>,
+    password: &str,
+    inputs: &[Input],
+    opts: &Options,
+) -> Result<()> {
+    let path = path.as_ref();
     check_login(&opts.login)?;
     if !opts.unchecked_names {
         check_input_names(inputs)?;
@@ -424,7 +487,7 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
 
     let now = now_unix();
     let accesslist =
-        build_password_access_with(opts.derivation, login, password, &archive_key, now)?;
+        build_password_access(opts.derivation, login, password, &archive_key, now, true)?;
 
     // --- global properties ------------------------------------------------
     // Fields undocumented by the 2017 spec, present in every 2025 archive.
@@ -437,33 +500,33 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
     fill(&mut unknown_0825)?;
 
     let mut props = Vec::new();
-    props.extend(tlv(Tag::new([0x00, 0x22, 0x03, 0x00]), &archive_guid));
-    props.extend(tlv(Tag::new([0x00, 0x23, 0x04, 0x00]), &utf16("(none)")));
-    props.extend(tlv(Tag::new([0x80, 0x25, 0x03, 0x00]), &unknown_0825));
-    props.extend(tlv(
-        Tag::new([0x80, 0x27, 0x02, 0x00]),
-        &MODE_CODE.to_be_bytes(),
-    ));
-    props.extend(tlv(
-        Tag::new([0x80, 0x26, 0x02, 0x00]),
+    props.extend(field(Tag::new([0x00, 0x22, 0x03, 0x00]), &archive_guid));
+    props.extend(field(T_ARCHIVE_PATHNAME, &utf16("(none)")));
+    props.extend(field(Tag::new([0x80, 0x25, 0x03, 0x00]), &unknown_0825));
+    props.extend(field(T_ENCRYPTION_MODE, &MODE_CODE.to_be_bytes()));
+    props.extend(field(
+        T_ENCRYPTION_STRENGTH,
         &(strength as u32).to_be_bytes(),
     ));
-    props.extend(tlv(Tag::new([0x80, 0x28, 0x05, 0x00]), &files_iv));
-    props.extend(tlv(Tag::new([0x80, 0x29, 0x02, 0x00]), &6u32.to_be_bytes()));
+    props.extend(field(T_FILES_IV, &files_iv));
+    props.extend(field(
+        Tag::new([0x80, 0x29, 0x02, 0x00]),
+        &6u32.to_be_bytes(),
+    ));
 
     let mut extra = Vec::new();
-    extra.extend(tlv(
-        Tag::new([0x00, 0xc0, 0x04, 0x00]),
+    extra.extend(field(
+        T_ARCHIVE_CREATEDWITH,
         &utf16("{00000014-A810-3CA8-8868-36F59DEFD14D}"),
     ));
-    extra.extend(tlv(Tag::new([0x00, 0xc4, 0x05, 0x00]), &filetime(now)));
+    extra.extend(field(T_ARCHIVE_CREATIONTIME, &filetime(now)));
     // Two constants, not checksums: two archives created independently by the
     // oracle carry exactly the same values.
-    extra.extend(tlv(
+    extra.extend(field(
         Tag::new([0x00, 0xc8, 0x02, 0x00]),
         &0xd687_e9dcu32.to_be_bytes(),
     ));
-    extra.extend(tlv(
+    extra.extend(field(
         Tag::new([0x00, 0xc9, 0x02, 0x00]),
         &0x0000_0678u32.to_be_bytes(),
     ));
@@ -485,20 +548,18 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
     let mut seal_id = [0u8; 16];
     fill(&mut seal_id)?;
 
-    let mut padded_seal = Zeroizing::new(seal_key.to_vec());
-    let p = 16 - (padded_seal.len() % 16);
-    padded_seal.extend(std::iter::repeat_n(p as u8, p));
+    let padded_seal = crate::extract::pad_pkcs7(&seal_key);
     let wrapped = crypto::block::cbc_encrypt(&archive_key, &seal_iv, &padded_seal)?;
 
     let mut block1c = Vec::new();
-    block1c.extend(tlv(Tag::new([0x00, 0xe0, 0x05, 0x00]), &wrapped));
-    block1c.extend(tlv(
+    block1c.extend(field(T_WRAPPED_KEY, &wrapped));
+    block1c.extend(field(
         Tag::new([0x00, 0xe1, 0x02, 0x00]),
         &102u32.to_be_bytes(),
     ));
-    block1c.extend(tlv(Tag::new([0x00, 0xe2, 0x05, 0x00]), &seal_iv));
-    block1c.extend(tlv(Tag::new([0x00, 0xe3, 0x03, 0x00]), &seal_id));
-    block1c.extend(tlv(
+    block1c.extend(field(T_WRAP_IV, &seal_iv));
+    block1c.extend(field(Tag::new([0x00, 0xe3, 0x03, 0x00]), &seal_id));
+    block1c.extend(field(
         Tag::new([0x00, 0xe4, 0x02, 0x00]),
         &(strength as u32).to_be_bytes(),
     ));
@@ -507,20 +568,29 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
     // with three files and the other with a single one, carry the same values
     // 3, 3 and 52.
     let mut block1d = Vec::new();
-    block1d.extend(tlv(Tag::new([0x00, 0xf0, 0x02, 0x00]), &3u32.to_be_bytes()));
-    block1d.extend(tlv(Tag::new([0x00, 0xf1, 0x02, 0x00]), &3u32.to_be_bytes()));
-    block1d.extend(tlv(
+    block1d.extend(field(
+        Tag::new([0x00, 0xf0, 0x02, 0x00]),
+        &3u32.to_be_bytes(),
+    ));
+    block1d.extend(field(
+        Tag::new([0x00, 0xf1, 0x02, 0x00]),
+        &3u32.to_be_bytes(),
+    ));
+    block1d.extend(field(
         Tag::new([0x00, 0xf2, 0x02, 0x00]),
         &52u32.to_be_bytes(),
     ));
 
     let mut ctlfile = Vec::new();
-    ctlfile.extend(tlv(Tag::new([0x80, 0x10, 0x02, 0x00]), &2u32.to_be_bytes()));
-    ctlfile.extend(tlv(T_FILEPROPS, &props));
-    ctlfile.extend(tlv(T_ACCESSLIST, &accesslist));
-    ctlfile.extend(tlv(T_ARCHIVE_EXTRAPROPS, &extra));
-    ctlfile.extend(tlv(Tag::new([0x80, 0x1c, 0x06, 0x00]), &block1c));
-    ctlfile.extend(tlv(Tag::new([0x00, 0x1d, 0x06, 0x00]), &block1d));
+    ctlfile.extend(field(
+        Tag::new([0x80, 0x10, 0x02, 0x00]),
+        &2u32.to_be_bytes(),
+    ));
+    ctlfile.extend(field(T_FILEPROPS, &props));
+    ctlfile.extend(field(T_ACCESSLIST, &accesslist));
+    ctlfile.extend(field(T_ARCHIVE_EXTRAPROPS, &extra));
+    ctlfile.extend(field(T_BLOCK_1C, &block1c));
+    ctlfile.extend(field(Tag::new([0x00, 0x1d, 0x06, 0x00]), &block1d));
 
     // --- catalog and content streams -------------------------------------
     // `_catalog` header, absent from the 2017 spec, which only describes a
@@ -530,13 +600,20 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
     // an entry counter. Without this header, the client accepts the password
     // and then fails reading the catalog ("Data encoding error (code 5)").
     let mut catalog = Vec::new();
-    catalog.extend(tlv(Tag::new([0x80, 0x10, 0x02, 0x00]), &2u32.to_be_bytes()));
-    catalog.extend(tlv(Tag::new([0x00, 0x12, 0x01, 0x00]), &[1]));
-    catalog.extend(tlv(Tag::new([0x00, 0x13, 0x01, 0x00]), &[0]));
-    catalog.extend(tlv(Tag::new([0x00, 0x14, 0x02, 0x00]), &3u32.to_be_bytes()));
-    catalog.extend(tlv(Tag::new([0x00, 0x15, 0x01, 0x00]), &[1]));
+    catalog.extend(field(
+        Tag::new([0x80, 0x10, 0x02, 0x00]),
+        &2u32.to_be_bytes(),
+    ));
+    catalog.extend(field(Tag::new([0x00, 0x12, 0x01, 0x00]), &[1]));
+    catalog.extend(field(Tag::new([0x00, 0x13, 0x01, 0x00]), &[0]));
+    catalog.extend(field(
+        Tag::new([0x00, 0x14, 0x02, 0x00]),
+        &3u32.to_be_bytes(),
+    ));
+    catalog.extend(field(Tag::new([0x00, 0x15, 0x01, 0x00]), &[1]));
 
     let mut streams: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut halfanons = Halfanon::default();
 
     for input in inputs {
         let file = new_file(
@@ -545,7 +622,7 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
             &seal_key,
             &files_iv,
             &input.name,
-            &halfanon(input, inputs),
+            &halfanons.next(&input.name),
             &input.data,
             now,
             input.modified,
@@ -569,22 +646,23 @@ pub fn create_full(path: &Path, password: &str, inputs: &[Input], opts: &Options
 
     // The root digest covers the finished file, so the stream goes out with a
     // zero placeholder and is sealed afterwards.
-    let seal_stream = opts
-        .seal_stream
-        .then(|| crate::seals::build_stream(&[0u8; 32], filetime(now)));
+    let seal_stream = crate::seals::build_stream(&[0u8; 32], filetime(now));
 
-    write_container(
-        path,
-        &metadata,
-        &streams,
-        opts.template.as_ref(),
-        seal_stream.as_deref(),
-    )?;
-
-    if opts.seal_stream {
-        crate::seals::finalize_container(path, &seal_key)?;
-    }
-    Ok(())
+    let existing = if opts.overwrite {
+        Existing::Replace
+    } else {
+        Existing::Refuse
+    };
+    crate::atomic::write(path, existing, |tmp| {
+        write_container(
+            tmp,
+            &metadata,
+            &streams,
+            opts.template.as_ref(),
+            &seal_stream,
+        )?;
+        crate::seals::finalize_container(tmp, &seal_key)
+    })
 }
 
 /// A file ready to be put in an archive: its catalog entry and its stream.
@@ -616,90 +694,95 @@ pub(crate) fn new_file(
     // the 31-character limit of MS-CFB directory entries.
     file_id[15] = 0;
 
-    let mut iv = *files_iv;
-    for (b, k) in iv.iter_mut().zip(file_id) {
-        *b ^= k;
-    }
+    let iv = crate::extract::xor_iv(files_iv, &file_id);
 
     let name_ct = mode.encrypt(archive_key, &iv, &utf16(name))?;
 
     let mut e = Vec::new();
-    e.extend(tlv(Tag::new([0x80, 0x30, 0x05, 0x00]), &file_id));
-    e.extend(tlv(Tag::new([0x00, 0x37, 0x05, 0x00]), &[0u8; 16]));
-    e.extend(tlv(Tag::new([0x80, 0x31, 0x04, 0x00]), &utf16(halfanon)));
-    e.extend(tlv(
-        Tag::new([0x80, 0x33, 0x05, 0x00]),
-        &(data.len() as u64).to_le_bytes(),
-    ));
-    e.extend(tlv(Tag::new([0x80, 0x34, 0x05, 0x00]), &filetime(now)));
-    e.extend(tlv(
-        Tag::new([0x80, 0x35, 0x05, 0x00]),
+    e.extend(field(T_FILE_ID, &file_id));
+    e.extend(field(T_PARENT_DIRECTORY_ID, &[0u8; 16]));
+    e.extend(field(T_FILENAME_HALFANON, &utf16(halfanon)));
+    e.extend(field(T_FILE_SIZE, &(data.len() as u64).to_le_bytes()));
+    e.extend(field(Tag::new([0x80, 0x34, 0x05, 0x00]), &filetime(now)));
+    e.extend(field(
+        T_FILE_LASTWRITETIME,
         &filetime(modified.unwrap_or(now)),
     ));
-    e.extend(tlv(Tag::new([0x80, 0x36, 0x05, 0x00]), &filetime(now)));
-    e.extend(tlv(Tag::new([0x00, 0x38, 0x05, 0x00]), &name_ct));
-    e.extend(tlv(Tag::new([0x00, 0x39, 0x05, 0x00]), &[0]));
+    e.extend(field(Tag::new([0x80, 0x36, 0x05, 0x00]), &filetime(now)));
+    e.extend(field(T_FILENAME_CIPHERTEXT, &name_ct));
+    e.extend(field(Tag::new([0x00, 0x39, 0x05, 0x00]), &[0]));
 
     // zlib, then encryption in 512-byte chunks.
     let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     enc.write_all(data)?;
     let compressed = enc.finish()?;
 
-    let mut stream = Vec::with_capacity(compressed.len());
-    for (n, chunk) in compressed.chunks(crypto::stream::CHUNK).enumerate() {
-        let civ = crypto::stream::chunk_iv(archive_key, &iv, n as u64)?;
-        stream.extend(mode.encrypt(archive_key, &civ, chunk)?);
-    }
+    let stream = mode.encrypt_chunks(archive_key, &iv, &compressed)?;
 
     // The entry's two seals: one over the content, one over the stream as
     // stored. The client checks the second before extracting a file, and
     // refuses with "corrupted encrypted container" when it does not match.
-    e.extend(tlv(
+    e.extend(field(
         crate::seals::T_CONTENT_SEAL,
         &crate::seals::file_seal(seal_key, &file_id, data),
     ));
-    e.extend(tlv(
+    e.extend(field(
         crate::seals::T_STREAM_SEAL,
         &crate::seals::file_seal(seal_key, &file_id, &stream),
     ));
 
-    let entry = crate::meta::Entry {
-        file_id: file_id.to_vec(),
-        parent_id: vec![0; 16],
-        halfanon: None,
-        filename_ciphertext: Vec::new(),
-        size: None,
-        last_write: None,
-        is_dir: false,
-        content_seal: None,
-        stream_seal: None,
-    };
-    let stream_name = entry
-        .stream_name()
-        .ok_or_else(|| Error::MalformedTlv("invalid file_id".into()))?;
-
     Ok(NewFile {
-        entry: tlv(T_FILEPROPS, &e),
-        stream_name,
+        entry: field(T_FILEPROPS, &e),
+        stream_name: crate::meta::stream_name(&file_id),
         stream,
     })
 }
 
-/// Half-anonymized name: `File<n>.<ext>`, numbered per extension, as the
-/// official client does.
-fn halfanon(input: &Input, all: &[Input]) -> String {
-    let ext = input.name.rsplit_once('.').map_or("", |(_, e)| e);
-    let n = all
-        .iter()
-        .take_while(|o| !std::ptr::eq(*o, input))
-        .filter(|o| o.name.rsplit_once('.').map_or("", |(_, e)| e) == ext)
-        .count()
-        + 1;
-    if ext.is_empty() {
-        format!("File{n}")
-    } else {
-        format!("File{n}.{ext}")
+/// Hands out half-anonymized names: `File<n>.<ext>`, numbered per extension,
+/// as the official client does.
+#[derive(Default)]
+pub(crate) struct Halfanon {
+    /// The highest number used so far, by extension.
+    highest: HashMap<String, u64>,
+}
+
+impl Halfanon {
+    /// Takes note of a name the catalog already uses.
+    pub(crate) fn seen(&mut self, taken: &str) {
+        let ext = extension(taken);
+        // Without an extension the whole name is the stem, a trailing dot
+        // included.
+        let stem = match taken.rsplit_once('.') {
+            Some((stem, _)) if !ext.is_empty() => stem,
+            _ => taken,
+        };
+        if let Some(n) = stem
+            .strip_prefix("File")
+            .and_then(|n| n.parse::<u64>().ok())
+        {
+            let highest = self.highest.entry(ext.to_string()).or_insert(0);
+            *highest = (*highest).max(n);
+        }
     }
+
+    /// The next free name for the extension of `name`: `n` is one above the
+    /// highest in use, so that a name freed by a removal is not handed out
+    /// twice.
+    pub(crate) fn next(&mut self, name: &str) -> String {
+        let ext = extension(name);
+        let highest = self.highest.entry(ext.to_string()).or_insert(0);
+        *highest = highest.saturating_add(1);
+        let n = *highest;
+        if ext.is_empty() {
+            format!("File{n}")
+        } else {
+            format!("File{n}.{ext}")
+        }
+    }
+}
+
+fn extension(name: &str) -> &str {
+    name.rsplit_once('.').map_or("", |(_, e)| e)
 }
 
 fn write_container(
@@ -707,7 +790,7 @@ fn write_container(
     metadata: &[u8],
     streams: &[(String, Vec<u8>)],
     template: Option<&Template>,
-    seal_stream: Option<&[u8]>,
+    seal_stream: &[u8],
 ) -> Result<()> {
     let mut comp = cfb::create(path)?;
 
@@ -732,10 +815,7 @@ fn write_container(
         s.write_all(&t.prop0005)?;
     }
 
-    if let Some(data) = seal_stream {
-        let mut s = comp.create_stream(SEAL_STREAM)?;
-        s.write_all(data)?;
-    }
+    comp.create_stream(SEAL_STREAM)?.write_all(seal_stream)?;
 
     comp.flush()?;
     Ok(())

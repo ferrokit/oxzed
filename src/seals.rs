@@ -11,7 +11,7 @@
 //! ```
 //!
 //! The keyed half was established by enumeration against the four fixtures
-//! produced by ZED! FREE 2025.1.14 (`examples/seal_search.rs`): one single
+//! produced by ZED! FREE 2025.1.14 (`research/seal_search.rs`): one single
 //! recipe reproduces all three keyed digests on all four archives, and
 //! `tests/seals.rs` keeps that check. The secondary key is used **directly**,
 //! with no derivation.
@@ -23,14 +23,14 @@ use zeroize::Zeroizing;
 
 use crate::crypto::mac::hmac_sha256;
 use crate::error::{Error, Result};
-use crate::tlv::{Tag, Tlv};
+use crate::tlv::{field, Tag, Tlv};
 
 /// `801c0600` block, which wraps the secondary key.
-const T_BLOCK_1C: Tag = Tag::new([0x80, 0x1c, 0x06, 0x00]);
+pub(crate) const T_BLOCK_1C: Tag = Tag::new([0x80, 0x1c, 0x06, 0x00]);
 /// The wrapped key itself, AES-CBC with PKCS#7 padding (mode code 102).
-const T_WRAPPED_KEY: Tag = Tag::new([0x00, 0xe0, 0x05, 0x00]);
+pub(crate) const T_WRAPPED_KEY: Tag = Tag::new([0x00, 0xe0, 0x05, 0x00]);
 /// IV of that wrapping.
-const T_WRAP_IV: Tag = Tag::new([0x00, 0xe2, 0x05, 0x00]);
+pub(crate) const T_WRAP_IV: Tag = Tag::new([0x00, 0xe2, 0x05, 0x00]);
 
 const T_VERSION: Tag = Tag::new([0x80, 0x10, 0x02, 0x00]);
 const T_ALGORITHM: Tag = Tag::new([0x80, 0x11, 0x02, 0x00]);
@@ -41,6 +41,16 @@ const T_CATALOG_SHA: Tag = Tag::new([0x80, 0x14, 0x05, 0x00]);
 const T_CATALOG_MAC: Tag = Tag::new([0x80, 0x15, 0x05, 0x00]);
 const T_PROP0005_SHA: Tag = Tag::new([0x00, 0x16, 0x05, 0x00]);
 const T_PROP0005_MAC: Tag = Tag::new([0x00, 0x17, 0x05, 0x00]);
+
+// Fields of the seal stream. Some bytes are those of a `_seals` field above:
+// a type only means something inside the structure that holds it.
+const T_DATE: Tag = Tag::new([0x80, 0x11, 0x05, 0x00]);
+const T_PARAMS: Tag = Tag::new([0x80, 0x12, 0x06, 0x00]);
+const T_P1: Tag = Tag::new([0x80, 0x21, 0x02, 0x00]);
+const T_SEGMENT_SIZE: Tag = Tag::new([0x80, 0x22, 0x02, 0x00]);
+const T_P3: Tag = Tag::new([0x80, 0x23, 0x02, 0x00]);
+const T_RECORDS: Tag = Tag::new([0x80, 0x13, 0x06, 0x00]);
+const T_ROOT: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
 
 /// Value of `80100200` in every observed archive.
 const VERSION: u32 = 1;
@@ -77,6 +87,7 @@ pub fn seal_key(ctlfile_plain: &[u8], archive_key: &[u8]) -> Result<Zeroizing<Ve
 }
 
 /// The two digests sealing one object: `(SHA-256, HMAC-SHA-256)`.
+#[must_use]
 pub fn pair(seal_key: &[u8], object: &[u8]) -> ([u8; 32], [u8; 32]) {
     let mut sha = [0u8; 32];
     sha.copy_from_slice(&Sha256::digest(object));
@@ -110,6 +121,7 @@ pub const FILE_SEAL_BLOCK: usize = 512;
 ///
 /// `tests/client_2026.rs` checks both seals of every file of archives that
 /// ZED! FREE 2026.3.6 wrote.
+#[must_use]
 pub fn file_seal(seal_key: &[u8], file_id: &[u8], data: &[u8]) -> [u8; 32] {
     let mut combined = [0u8; 32];
     for (index, block) in data.chunks(FILE_SEAL_BLOCK).enumerate() {
@@ -131,6 +143,7 @@ pub fn file_seal(seal_key: &[u8], file_id: &[u8], data: &[u8]) -> [u8; 32] {
 ///
 /// [`Verdict::Absent`] when the entry carries none, as in archives older than
 /// the seals.
+#[must_use]
 pub fn check_file_seal(
     seal_key: &[u8],
     file_id: &[u8],
@@ -144,13 +157,12 @@ pub fn check_file_seal(
     }
 }
 
-/// The seal key of the archive at `path`, or `None` when the archive has no
-/// `801c0600` block and therefore no seals to check.
+/// The seal key of an open archive, or `None` when it has no `801c0600`
+/// block and therefore no seals to check.
 pub fn archive_seal_key(
-    path: &std::path::Path,
+    container: &mut crate::cfb::Container,
     archive_key: &[u8],
 ) -> Result<Option<Zeroizing<Vec<u8>>>> {
-    let mut container = crate::cfb::Container::open(path)?;
     let props = crate::oleps::parse(&container.metadata_stream()?)?;
     let plain = crate::meta::deobfuscate_ctlfile(props.get("_ctlfile")?)?;
     if Tlv::parse(&plain)?.get(T_BLOCK_1C).is_none() {
@@ -159,14 +171,51 @@ pub fn archive_seal_key(
     seal_key(&plain, archive_key).map(Some)
 }
 
-/// What, in an archive as a whole, no longer matches its seals: the objects
-/// of `_seals` and the root digest of the seal stream. Empty when everything
-/// holds, or when the archive carries no seal to check.
+/// Something in an archive, taken as a whole, that does not match its seals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Defect {
+    /// The `_ctlfile`, which holds the parameters and the accesses, is not
+    /// the one that was sealed.
+    Ctlfile,
+    /// The `_catalog`, which lists the files, is not the one that was sealed.
+    Catalog,
+    /// The auxiliary property set is not the one that was sealed.
+    Watermark,
+    /// The file is not the one its seal stream's root digest covers.
+    RootDigest,
+    /// The `_seals` property is missing, although the archive has a seal key.
+    NoSeals,
+    /// The seal stream is missing or cannot be located, so nothing vouches
+    /// for the file as a whole. The official client reports such an archive
+    /// as altered.
+    NoSealStream,
+}
+
+impl std::fmt::Display for Defect {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Ctlfile => "the seal of _ctlfile does not match",
+            Self::Catalog => "the seal of _catalog does not match",
+            Self::Watermark => "the seal of prop0005 does not match",
+            Self::RootDigest => "the container does not match the root digest of its seal stream",
+            Self::NoSeals => "the _seals property is missing",
+            Self::NoSealStream => "the seal stream is missing or cannot be located",
+        })
+    }
+}
+
+/// What, in an archive as a whole, does not match its seals: the objects of
+/// `_seals` and the root digest of the seal stream. Empty when everything
+/// holds.
 ///
 /// This is the check behind the client's alteration warning. It says the
 /// file is not as its last writer left it, not which file inside changed:
 /// the [per-file seals](check_file_seal) say that.
-pub fn container_defects(path: &std::path::Path, seal_key: &[u8]) -> Result<Vec<String>> {
+///
+/// A seal that is missing is a defect like one that does not match:
+/// otherwise removing the seals would be the way to hide a change.
+pub fn container_defects(path: &std::path::Path, seal_key: &[u8]) -> Result<Vec<Defect>> {
     let mut defects = Vec::new();
     let mut container = crate::cfb::Container::open(path)?;
     let props = crate::oleps::parse(&container.metadata_stream()?)?;
@@ -187,22 +236,27 @@ pub fn container_defects(path: &std::path::Path, seal_key: &[u8]) -> Result<Vec<
             props.get("_catalog")?,
             prop0005.as_deref(),
         )?;
-        for (object, verdict) in verdicts {
+        let objects = [Defect::Ctlfile, Defect::Catalog, Defect::Watermark];
+        for ((_, verdict), defect) in verdicts.into_iter().zip(objects) {
             if verdict == Verdict::Altered {
-                defects.push(format!("the seal of {object} does not match"));
+                defects.push(defect);
             }
         }
+    } else {
+        defects.push(Defect::NoSeals);
     }
 
     let file = std::fs::read(path)?;
-    if let Ok(at) = find_payload(&file) {
-        let stored = container
-            .read_stream(crate::create::SEAL_STREAM)?
-            .and_then(|s| stream_root(&s));
-        let computed = root_digest(&file, at, seal_key)?;
-        if stored.as_deref() != Some(computed.as_slice()) {
-            defects.push("the container does not match the root digest of its seal stream".into());
+    let stored = container
+        .read_stream(crate::create::SEAL_STREAM)?
+        .and_then(|s| stream_root(&s));
+    match (find_payload(&file), stored) {
+        (Ok(at), Some(stored)) => {
+            if stored.as_slice() != root_digest(&file, at, seal_key)?.as_slice() {
+                defects.push(Defect::RootDigest);
+            }
         }
+        _ => defects.push(Defect::NoSealStream),
     }
     Ok(defects)
 }
@@ -215,20 +269,13 @@ pub fn container_defects(path: &std::path::Path, seal_key: &[u8]) -> Result<Vec<
 /// `prop0005` is the stream of the auxiliary property set, when the archive
 /// has one. Passing `None` leaves its pair (`00160500`/`00170500`) out rather
 /// than sealing an object that is absent.
+#[must_use]
 pub fn build(
     seal_key: &[u8],
     ctlfile_blob: &[u8],
     catalog: &[u8],
     prop0005: Option<&[u8]>,
 ) -> Vec<u8> {
-    fn field(tag: Tag, value: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(8 + value.len());
-        out.extend_from_slice(&tag.0);
-        out.extend_from_slice(&(value.len() as u32).to_be_bytes());
-        out.extend_from_slice(value);
-        out
-    }
-
     let (ctl_sha, ctl_mac) = pair(seal_key, ctlfile_blob);
     let (cat_sha, cat_mac) = pair(seal_key, catalog);
 
@@ -265,12 +312,12 @@ pub fn reseal(
         (T_CATALOG_SHA, cat_sha),
         (T_CATALOG_MAC, cat_mac),
     ] {
-        let field = seals
+        let digest = seals
             .fields
             .iter_mut()
             .find(|f| f.tag == tag)
             .ok_or(Error::MissingField("a _seals digest"))?;
-        field.value = value.to_vec();
+        digest.value = value.to_vec();
     }
     Ok(seals.encode())
 }
@@ -291,23 +338,8 @@ pub fn reseal(
 /// `root` may be left all zeros: [`finalize_container`] computes and patches it
 /// once the container is written, which is the only order that works: the
 /// digest covers the finished file.
+#[must_use]
 pub fn build_stream(root: &[u8], created_at_filetime: [u8; 8]) -> Vec<u8> {
-    fn field(tag: Tag, value: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(8 + value.len());
-        out.extend_from_slice(&tag.0);
-        out.extend_from_slice(&(value.len() as u32).to_be_bytes());
-        out.extend_from_slice(value);
-        out
-    }
-
-    const T_DATE: Tag = Tag::new([0x80, 0x11, 0x05, 0x00]);
-    const T_PARAMS: Tag = Tag::new([0x80, 0x12, 0x06, 0x00]);
-    const T_P1: Tag = Tag::new([0x80, 0x21, 0x02, 0x00]);
-    const T_SEGMENT_SIZE: Tag = Tag::new([0x80, 0x22, 0x02, 0x00]);
-    const T_P3: Tag = Tag::new([0x80, 0x23, 0x02, 0x00]);
-    const T_RECORDS: Tag = Tag::new([0x80, 0x13, 0x06, 0x00]);
-    const T_ROOT: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
-
     /// Size of the stream as the client allocates it, mostly zeros.
     const STREAM_SIZE: usize = 8192;
 
@@ -355,10 +387,6 @@ const DATE_OFFSET: usize = 28;
 ///
 /// Extracts the stored value; [`root_digest`] computes what it should be.
 pub fn stream_root(seal_stream: &[u8]) -> Option<Vec<u8>> {
-    const T_RECORDS: Tag = Tag::new([0x80, 0x13, 0x06, 0x00]);
-    const T_PARAMS: Tag = Tag::new([0x80, 0x12, 0x06, 0x00]);
-    const T_ROOT: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
-
     // 8-byte little-endian header, then TLV.
     let payload = seal_stream.get(8..)?;
     let tlv = Tlv::parse(payload).ok()?;
@@ -429,7 +457,7 @@ pub fn find_payload(container: &[u8]) -> Result<usize> {
     for (i, w) in container.windows(prefix.len()).enumerate() {
         if w == prefix.as_slice() {
             if found.is_some() {
-                return Err(Error::MalformedTlv(
+                return Err(Error::Damaged(
                     "several seal stream payloads in the container".into(),
                 ));
             }
@@ -456,6 +484,7 @@ pub fn finalize_container(path: &std::path::Path, seal_key: &[u8]) -> Result<()>
 
 /// Result of checking one sealed object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Verdict {
     /// Both digests match: the object is the one the creator sealed.
     Valid,
@@ -469,7 +498,8 @@ pub enum Verdict {
 ///
 /// Returns one verdict per sealed object, in the order
 /// `_ctlfile`, `_catalog`, `prop0005`. `prop0005` is reported `Absent` when the
-/// caller does not supply it, which is the case for an archive oxzed produced.
+/// caller does not supply it, which is the case for an archive oxzed produced
+/// without a [`Template`](crate::create::Template).
 pub fn verify(
     seals_raw: &[u8],
     seal_key: &[u8],

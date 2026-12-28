@@ -1,7 +1,7 @@
 //! Probe: rewrites the seal stream of an oxzed archive larger than 1 MiB
 //! under one hypothesis about multi-segment sealing, for the client to judge.
 //!
-//! usage: segment_probe <in.zed> <out.zed> <password> <layout:A|B> <mask:new|148> <count:1|n> <msg:date|idx|plain>
+//! usage: `segment_probe` <in.zed> <out.zed> <password> <layout:A|B> <mask:new|148> <count:1|n> <msg:date|idx|plain>
 
 use sha2::{Digest, Sha256};
 
@@ -10,10 +10,7 @@ use oxzed::crypto::mac::hmac_sha256;
 const SEG: usize = 0x0010_0000;
 
 fn field(tag: [u8; 4], value: &[u8]) -> Vec<u8> {
-    let mut out = tag.to_vec();
-    out.extend_from_slice(&(value.len() as u32).to_be_bytes());
-    out.extend_from_slice(value);
-    out
+    oxzed::tlv::field(oxzed::tlv::Tag(tag), value)
 }
 
 fn payload(date: &[u8], roots: &[[u8; 32]], layout: &str, count: u32) -> Vec<u8> {

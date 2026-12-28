@@ -42,7 +42,7 @@ It also explains why `801c0600` is required: it carries the only key the seals
 use, and without it the client cannot check them and gives up without a message.
 
 :::note[How it was established]
-By enumeration against the four fixtures, with `examples/seal_search.rs`: the
+By enumeration against the four fixtures, with `research/seal_search.rs`: the
 archive's secrets, raw and PKCS#12-derived under every identifier, salt and
 iteration count the archive declares, crossed with candidate messages and
 constructions. One recipe reproduces all three keyed digests on **all four**
@@ -57,8 +57,8 @@ client, which closed the search onto material we already hold.
 ## The seal stream
 
 `~zedCFSTG_PGI_SEAL_STREAM` is 8,192 bytes of which **148 are used**; the rest
-is zero padding. An 8-byte little-endian header: a count and the payload length
-, then ordinary TLV:
+is zero padding. An 8-byte little-endian header: a count and the payload
+length, then ordinary TLV:
 
 ```text
 80100200 = 1                 version
@@ -107,7 +107,7 @@ there is one segment and this is the formula above. A container of exactly
 
 :::note[How it was found]
 With ZED! FREE 2026.3.6 as an oracle, on archives written by oxzed
-(`examples/segment_probe.rs`). An archive just under 1 MiB sealed with the
+(`research/segment_probe.rs`). An archive just under 1 MiB sealed with the
 single hash is accepted; just over, the client reports an alteration. From
 there, on a two-segment archive:
 

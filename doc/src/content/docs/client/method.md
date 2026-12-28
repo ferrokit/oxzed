@@ -35,7 +35,7 @@ Test archives contain files chosen at the format's **boundaries**:
 Each witness file is kept with its SHA-256 digest: the test passes if extraction
 returns exactly the same bytes.
 
-## Five techniques
+## Techniques
 
 ### Byte-for-byte differential
 
@@ -75,7 +75,7 @@ removing the `801c0600` block makes the archive unopenable.
 ### Enumerating a hypothesis space
 
 When a value is a digest and its inputs are all in hand, the recipe can be
-searched rather than guessed. `examples/seal_search.rs` crosses candidate keys
+searched rather than guessed. `research/seal_search.rs` crosses candidate keys
 (the archive's secrets, raw and PKCS#12-derived under every identifier, salt and
 iteration count the archive declares) with candidate messages and constructions,
 and keeps only what reproduces the client's bytes **exactly, on every fixture**.

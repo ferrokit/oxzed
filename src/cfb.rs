@@ -12,11 +12,18 @@ use crate::error::{Error, Result};
 pub const METADATA_STREAM: &str = "\u{5}5haaaaqaIekzeecnWj31zxh0Nc";
 
 /// An opened archive, with nothing decrypted.
+#[derive(Debug)]
 pub struct Container {
     inner: cfb::CompoundFile<File>,
 }
 
 impl Container {
+    /// Opens the file at `path` as an MS-CFB container.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Io`] when the file cannot be read, [`Error::NotCfb`] when it
+    /// is not a container.
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path)?;
         let inner = cfb::CompoundFile::open(file).map_err(Error::NotCfb)?;
@@ -48,16 +55,18 @@ impl Container {
     /// Full paths of all streams, so that the ones nested in a storage can be
     /// reached: `read_stream` needs a path, and `stream_names` only gives
     /// base names.
+    #[must_use]
     pub fn stream_paths(&self) -> Vec<String> {
         self.inner
             .walk()
-            .filter(|e| e.is_stream())
+            .filter(cfb::Entry::is_stream)
             .map(|e| e.path().to_string_lossy().to_string())
             .collect()
     }
 
     /// Every storage and stream below the root, parents before children:
     /// its full path, and whether it is a stream.
+    #[must_use]
     pub fn tree(&self) -> Vec<(String, bool)> {
         self.inner
             .walk()
@@ -67,10 +76,11 @@ impl Container {
     }
 
     /// Names of all streams in the container, with their sizes.
+    #[must_use]
     pub fn stream_names(&self) -> Vec<(String, u64)> {
         self.inner
             .walk()
-            .filter(|e| e.is_stream())
+            .filter(cfb::Entry::is_stream)
             .map(|e| (e.name().to_string(), e.len()))
             .collect()
     }

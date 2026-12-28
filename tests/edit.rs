@@ -9,8 +9,10 @@
 //! and extracts it byte for byte, under the added access too. The last test
 //! here redoes them on that client's fixture, when present.
 
+#[cfg(feature = "cli")]
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "cli")]
 use std::process::{Command, Stdio};
 
 use oxzed::create::Input;
@@ -174,7 +176,7 @@ fn add_refuses_a_name_already_there_and_writes_nothing() {
 fn added_files_get_fresh_half_anonymized_names() {
     let d = dir("halfanon");
     let (path, _) = archive(&d);
-    edit::remove_files(&path, None, PASSWORD, &["b.bin".into()]).expect("rm");
+    edit::remove_files(&path, None, PASSWORD, &["b.bin"]).expect("rm");
     edit::add_files(
         &path,
         None,
@@ -202,8 +204,7 @@ fn rm_removes_the_entry_and_its_stream() {
         .stream_names()
         .len();
 
-    let removed =
-        edit::remove_files(&path, None, PASSWORD, &["b.bin".into(), "./c.bin".into()]).expect("rm");
+    let removed = edit::remove_files(&path, None, PASSWORD, &["b.bin", "./c.bin"]).expect("rm");
     assert_eq!(removed, ["b.bin", "c.bin"]);
 
     assert_eq!(
@@ -218,7 +219,7 @@ fn rm_removes_the_entry_and_its_stream() {
     assert_sealed(&path, LOGIN, PASSWORD);
 
     // The archive can be emptied, and filled again.
-    edit::remove_files(&path, None, PASSWORD, &["a.txt".into()]).expect("rm of the last file");
+    edit::remove_files(&path, None, PASSWORD, &["a.txt"]).expect("rm of the last file");
     assert!(contents(&path, LOGIN, PASSWORD).is_empty());
     edit::add_files(&path, None, PASSWORD, &[input("again.txt", 40)]).expect("add");
     assert_eq!(contents(&path, LOGIN, PASSWORD).len(), 1);
@@ -231,7 +232,7 @@ fn rm_of_an_unknown_name_writes_nothing() {
     let (path, _) = archive(&d);
     let before = std::fs::read(&path).expect("reading");
 
-    let err = edit::remove_files(&path, None, PASSWORD, &["a.txt".into(), "nope.txt".into()]);
+    let err = edit::remove_files(&path, None, PASSWORD, &["a.txt", "nope.txt"]);
     assert!(matches!(err, Err(Error::NoSuchFile(n)) if n == "nope.txt"));
     assert_eq!(std::fs::read(&path).expect("reading"), before);
 }
@@ -287,13 +288,10 @@ fn added_user_opens_the_archive() {
 fn added_user_follows_the_archive() {
     let d = dir("add-user-pbkdf2");
     let path = d.join("a.zed");
-    let opts = oxzed::create::Options {
-        login: LOGIN.into(),
-        key_size: oxzed::create::KeySize::Aes256,
-        derivation: oxzed::crypto::HashFunc::Pbkdf2Sha512,
-        ..Default::default()
-    };
-    oxzed::create::create_full(&path, PASSWORD, &[input("a.txt", 600)], &opts).expect("creation");
+    let opts = oxzed::create::Options::new(LOGIN)
+        .key_size(oxzed::create::KeySize::Aes256)
+        .derivation(oxzed::crypto::Derivation::Pbkdf2Sha512);
+    oxzed::create::create_with(&path, PASSWORD, &[input("a.txt", 600)], &opts).expect("creation");
     edit::add_password_access(&path, None, PASSWORD, "bob", "pw").expect("add-user");
     edit::add_files(&path, Some("bob"), "pw", &[input("b.txt", 600)]).expect("add");
 
@@ -355,18 +353,14 @@ fn removed_user_no_longer_opens_the_archive() {
 #[test]
 fn changed_password_replaces_the_old_one() {
     for derivation in [
-        oxzed::crypto::HashFunc::Sha256,
-        oxzed::crypto::HashFunc::Pbkdf2Sha512,
+        oxzed::crypto::Derivation::Pkcs12Sha256,
+        oxzed::crypto::Derivation::Pbkdf2Sha512,
     ] {
         let d = dir(&format!("passwd-{derivation:?}"));
         let path = d.join("a.zed");
-        let opts = oxzed::create::Options {
-            login: LOGIN.into(),
-            derivation,
-            ..Default::default()
-        };
+        let opts = oxzed::create::Options::new(LOGIN).derivation(derivation);
         let inputs = [input("a.txt", 600), input("b.bin", 3000)];
-        oxzed::create::create_full(&path, PASSWORD, &inputs, &opts).expect("creation");
+        oxzed::create::create_with(&path, PASSWORD, &inputs, &opts).expect("creation");
         edit::add_password_access(&path, None, PASSWORD, "bob", "Bob's own").expect("add-user");
         let want = contents(&path, LOGIN, PASSWORD);
         let before = oxzed::read_metadata(&path).expect("metadata");
@@ -412,6 +406,7 @@ fn changed_password_replaces_the_old_one() {
     }
 }
 
+#[cfg(feature = "cli")]
 fn run(args: &[&str], stdin: &str) -> std::process::Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_oxzed"))
         .args(args)
@@ -429,6 +424,7 @@ fn run(args: &[&str], stdin: &str) -> std::process::Output {
 }
 
 /// The three commands, through the binary.
+#[cfg(feature = "cli")]
 #[test]
 fn commands_add_rm_add_user() {
     let d = dir("cli");
@@ -542,16 +538,11 @@ fn client_archive_survives_the_changes() {
 
     let added = input("from-oxzed.bin", 5000);
     edit::add_files(&path, None, password, std::slice::from_ref(&added)).expect("add");
-    let removed = edit::remove_files(
-        &path,
-        None,
-        password,
-        &["hello.txt".into(), "jeu/taille_512.bin".into()],
-    )
-    .expect("rm");
+    let removed = edit::remove_files(&path, None, password, &["hello.txt", "jeu/taille_512.bin"])
+        .expect("rm");
     assert_eq!(removed.len(), 2);
     assert!(matches!(
-        edit::remove_files(&path, None, password, &["jeu".into()]),
+        edit::remove_files(&path, None, password, &["jeu"]),
         Err(Error::IsDirectory(_))
     ));
     edit::add_password_access(&path, None, password, "bob", "Bob-Secret-77").expect("add-user");

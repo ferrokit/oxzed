@@ -2,7 +2,7 @@
 //! implements. On an archive written by the client, this is the comparison
 //! that tells whether the formula is the client's own.
 //!
-//! usage: seal_check <archive.zed> <password> [login]
+//! usage: `seal_check` <archive.zed> <password> [login]
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<String> = std::env::args().collect();

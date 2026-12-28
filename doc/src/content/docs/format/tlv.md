@@ -144,7 +144,7 @@ unopenable.
 
 See [the secondary key](/format/access/#the-secondary-key).
 
-### `001d0600`, constantes
+### `001d0600`, constants
 
 | type | value |
 |---|---|

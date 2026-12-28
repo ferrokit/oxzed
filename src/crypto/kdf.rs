@@ -8,7 +8,7 @@ use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::crypto::HashFunc;
+use crate::crypto::Derivation;
 
 /// Diversification identifier (the RFC's `ID` field).
 #[derive(Debug, Clone, Copy)]
@@ -27,20 +27,20 @@ pub enum Purpose {
 /// the RFC requires, not in UTF-16LE like the rest of the format, which is a
 /// classic source of mistakes.
 ///
-/// [`HashFunc::Pbkdf2Sha512`] is the exception on both counts: the password
+/// [`Derivation::Pbkdf2Sha512`] is the exception on both counts: the password
 /// goes in as UTF-8, and PBKDF2 has no identifier, so `purpose` is ignored and
 /// the first `size` bytes of the output come back. What distinguishes the
 /// verifier from the key is the salt, and the IV follows the key in the same
 /// output: see [`password_keys`].
 pub fn derive(
-    hashfunc: HashFunc,
+    hashfunc: Derivation,
     password: &str,
     purpose: Purpose,
     size: usize,
     salt: &[u8],
     iterations: u32,
 ) -> Zeroizing<Vec<u8>> {
-    if hashfunc == HashFunc::Pbkdf2Sha512 {
+    if hashfunc == Derivation::Pbkdf2Sha512 {
         return derive_raw(
             hashfunc,
             password.as_bytes(),
@@ -50,14 +50,14 @@ pub fn derive(
             iterations,
         );
     }
-    let mut secret: Vec<u8> = password
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .flat_map(u16::to_be_bytes)
-        .collect();
-    let out = derive_raw(hashfunc, &secret, purpose, size, salt, iterations);
-    secret.zeroize();
-    out
+    let secret: Zeroizing<Vec<u8>> = Zeroizing::new(
+        password
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .flat_map(u16::to_be_bytes)
+            .collect(),
+    );
+    derive_raw(hashfunc, &secret, purpose, size, salt, iterations)
 }
 
 /// Same derivation, taking the secret **already encoded**.
@@ -66,9 +66,10 @@ pub fn derive(
 /// takes care of. This variant exists because the derivation can also be fed
 /// binary key material, for which no such encoding applies: a MAC keyed by
 /// this derivation does not necessarily start from a password. Used by
-/// `examples/seal_search.rs`.
+/// `research/seal_search.rs`.
+#[must_use]
 pub fn derive_raw(
-    hashfunc: HashFunc,
+    hashfunc: Derivation,
     secret: &[u8],
     purpose: Purpose,
     size: usize,
@@ -79,9 +80,11 @@ pub fn derive_raw(
     // SHA-256. Passed explicitly rather than through a trait, so as not to
     // depend on the internal layout of `digest`.
     match hashfunc {
-        HashFunc::Sha1 => derive_with::<Sha1>(secret, purpose, size, salt, iterations, 64),
-        HashFunc::Sha256 => derive_with::<Sha256>(secret, purpose, size, salt, iterations, 64),
-        HashFunc::Pbkdf2Sha512 => pbkdf2_hmac_sha512(secret, salt, iterations, size),
+        Derivation::Pkcs12Sha1 => derive_with::<Sha1>(secret, purpose, size, salt, iterations, 64),
+        Derivation::Pkcs12Sha256 => {
+            derive_with::<Sha256>(secret, purpose, size, salt, iterations, 64)
+        }
+        Derivation::Pbkdf2Sha512 => pbkdf2_hmac_sha512(secret, salt, iterations, size),
     }
 }
 
@@ -108,15 +111,17 @@ where
     let mut i_buf = Zeroizing::new([s.as_slice(), p.as_slice()].concat());
     let mut out: Vec<u8> = Vec::with_capacity(size.div_ceil(u) * u);
     let mut hasher = H::default();
+    // A is key material: one buffer, written in place and wiped at the end.
+    let mut a = sha2::digest::Output::<H>::default();
 
     while out.len() < size {
         // A = H^iterations(D || I)
         Digest::update(&mut hasher, &d);
         Digest::update(&mut hasher, i_buf.as_slice());
-        let mut a = hasher.finalize_reset();
+        Digest::finalize_into_reset(&mut hasher, &mut a);
         for _ in 1..iterations {
             Digest::update(&mut hasher, &a);
-            a = hasher.finalize_reset();
+            Digest::finalize_into_reset(&mut hasher, &mut a);
         }
         out.extend_from_slice(&a);
 
@@ -125,23 +130,26 @@ where
         }
 
         // B: A repeated up to one block.
-        let b = fill_to_multiple(&a, v);
+        let b = Zeroizing::new(fill_to_multiple(&a, v));
         // I_j <- I_j + B + 1, in v-byte blocks, modulo 2^(8v) arithmetic.
         for block in i_buf.chunks_mut(v) {
             add_in_place(block, &b[..v]);
         }
     }
+    a.as_mut_slice().zeroize();
 
     out.truncate(size);
     Zeroizing::new(out)
 }
 
 /// What a password yields for one access entry.
+#[allow(missing_debug_implementations)] // holds key material
 pub struct PasswordKeys {
     /// Compared with `pba_checksum`.
     pub verifier: Zeroizing<Vec<u8>>,
     /// Key decrypting the archive key, `key_len` bytes.
     pub key: Zeroizing<Vec<u8>>,
+    /// IV used with that key.
     pub iv: [u8; 16],
 }
 
@@ -160,8 +168,9 @@ pub struct PasswordKeys {
 /// follows the key, rather than sitting at offset 16 whatever the key size, is
 /// the natural reading and what the same client accepts in AES-256.
 #[allow(clippy::too_many_arguments)]
+#[must_use]
 pub fn password_keys(
-    hashfunc: HashFunc,
+    hashfunc: Derivation,
     password: &str,
     key_len: usize,
     verifier_len: usize,
@@ -179,7 +188,7 @@ pub fn password_keys(
         pba_iter,
     );
     let mut iv = [0u8; 16];
-    let key = if hashfunc == HashFunc::Pbkdf2Sha512 {
+    let key = if hashfunc == Derivation::Pbkdf2Sha512 {
         let out = derive(
             hashfunc,
             password,
@@ -215,6 +224,7 @@ pub fn password_keys(
 /// Written here like [`crate::crypto::mac`], and for the same reason. The two
 /// HMAC pads are hashed once and cloned for each iteration, which is what
 /// makes 200,000 of them bearable.
+#[must_use]
 pub fn pbkdf2_hmac_sha512(
     secret: &[u8],
     salt: &[u8],
@@ -307,19 +317,19 @@ mod tests {
     fn pba_vectors() {
         let cases = [
             (
-                HashFunc::Sha1,
+                Derivation::Pkcs12Sha1,
                 "123456",
                 "d0ee7a995bf3022e",
                 "98a431f7e9eda53f",
             ),
             (
-                HashFunc::Sha256,
+                Derivation::Pkcs12Sha256,
                 "123456",
                 "4257726a5e963702",
                 "e7e369a7819ce1a7",
             ),
             (
-                HashFunc::Sha256,
+                Derivation::Pkcs12Sha256,
                 "1234567890azertyuiopqsdfghjklmwxcvbn",
                 "950aeef1009a494f",
                 "a3a3a997b89b212a",
@@ -370,7 +380,7 @@ mod tests {
 
         let salt = hex::decode("59d252ec007eddb5").unwrap();
         let verifier = derive(
-            HashFunc::Pbkdf2Sha512,
+            Derivation::Pbkdf2Sha512,
             "ChangeMe!",
             Purpose::Mac,
             8,
@@ -387,7 +397,7 @@ mod tests {
         let out = pbkdf2_hmac_sha512(b"pw", &salt, 50, 48);
         for key_len in [16, 32] {
             let k = password_keys(
-                HashFunc::Pbkdf2Sha512,
+                Derivation::Pbkdf2Sha512,
                 "pw",
                 key_len,
                 8,
@@ -405,10 +415,24 @@ mod tests {
     #[test]
     fn sha1_key_and_iv_vectors() {
         let salt = hex::decode("a9e8a85292a5a67d").unwrap();
-        let iv = derive(HashFunc::Sha1, "123456", Purpose::Iv, 16, &salt, 100_000);
+        let iv = derive(
+            Derivation::Pkcs12Sha1,
+            "123456",
+            Purpose::Iv,
+            16,
+            &salt,
+            100_000,
+        );
         assert_eq!(hex::encode(&*iv), "1e5101ebda3e528994456e29ec2d0682");
 
-        let key = derive(HashFunc::Sha1, "123456", Purpose::Key, 32, &salt, 100_000);
+        let key = derive(
+            Derivation::Pkcs12Sha1,
+            "123456",
+            Purpose::Key,
+            32,
+            &salt,
+            100_000,
+        );
         assert_eq!(
             hex::encode(&*key),
             "abf33b17d000bef9b0211159858bd8ad6665651c439a36cb23d12f697fb038e6"
@@ -418,10 +442,24 @@ mod tests {
     #[test]
     fn sha256_key_and_iv_vectors() {
         let salt = hex::decode("3d594d2e8c35d0a7").unwrap();
-        let iv = derive(HashFunc::Sha256, "123456", Purpose::Iv, 16, &salt, 100_000);
+        let iv = derive(
+            Derivation::Pkcs12Sha256,
+            "123456",
+            Purpose::Iv,
+            16,
+            &salt,
+            100_000,
+        );
         assert_eq!(hex::encode(&*iv), "2d8958c9f356abb359515907105bedbe");
 
-        let key = derive(HashFunc::Sha256, "123456", Purpose::Key, 32, &salt, 100_000);
+        let key = derive(
+            Derivation::Pkcs12Sha256,
+            "123456",
+            Purpose::Key,
+            32,
+            &salt,
+            100_000,
+        );
         assert_eq!(
             hex::encode(&*key),
             "64cc5dc03d9ea5c4df51bb256dbac7a6a94cd0631df421dc1c4dd1a396bc3317"

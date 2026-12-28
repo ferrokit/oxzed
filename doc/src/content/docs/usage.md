@@ -102,7 +102,8 @@ usage). Any other error is printed as `Error:`, often followed by
 
 Run alone, `oxzed` prints a padlock, its version and the list of commands on
 standard error, and exits with status `2`. `oxzed --help` prints that list on
-standard output and exits with `0`; `-h` gives a shorter text than `--help`.
+standard output and exits with `0`; for a command, `-h` gives a
+shorter text than `--help`.
 
 Output cut short by its reader, as in `oxzed list archive.zed | head`, is not
 an error: the command carries on and what it was doing is completed.
@@ -153,6 +154,20 @@ Content (5 entries: 2 files, 3 directories)
   accentue.txt                               24  2026-10-06 18:40:43Z
 ```
 
+What the less obvious lines mean:
+
+| line | meaning |
+|---|---|
+| `original name` | the name the archive was created under; the current client writes `(none)` |
+| `created with` | an identifier of the product that created the archive; oxzed writes the one ZED! FREE writes |
+| `global IV` | a random value of the archive, from which each file's own [IV](/format/encryption/) is derived; not a secret |
+| `[admin]` | the account the archive was created with. An account added later does not carry it |
+| `[mandatory]` | an account the archive's policy forbids removing |
+| `PKCS#12 SHA-256 derivation`, or `PBKDF2 HMAC-SHA-512` | how the key is [derived from the password](/format/access/) |
+| `PBE … iter.` | iterations of the derivation that yields the key protecting the archive key |
+| `PBA … iter.` | iterations of the one that yields the value a password is checked against |
+| `File1.txt` | a half-anonymized name, numbered per extension; shown instead of the real name without `--with-names` |
+
 If the archive holds a metadata property oxzed does not know, a final note
 names it: a sign of a format addition, and such an archive is not modified.
 
@@ -174,19 +189,21 @@ oxzed extract archive.zed -o out/ -l alice   # chooses the access entry
 | `--no-verify` | extracts a file even when its stored stream does not match its seal |
 
 Every file carries a keyed [seal](/format/integrity/#a-pair-of-seals-per-file)
-of its encrypted stream. Extraction checks it first and stops on a mismatch,
-as the official client does, and then extracts nothing, the intact files
-included: it means the archive was modified after its
-creation by someone without the secret. `--no-verify` turns that into a
+of its encrypted stream. Extraction checks it before decrypting each file and
+stops at the first mismatch, as the official client does: the files before
+it in the archive are already written, the others are not. A mismatch means
+the archive was modified after its creation by someone without the secret. `--no-verify` turns that into a
 warning; what was damaged may then fail to decrypt or decompress all the same.
 
 The archive as a whole is checked too, as the client does when it opens one:
 if the file is not as its last writer sealed it, `extract`
 prints a warning and goes on, since each file's own seal says whether that
-file can be trusted. The client would open such an archive read-only. Two
-things escape this check by construction: the few bytes where the seal
-stream stores its own digest, and an archive that has no seal stream at all,
-which oxzed never writes.
+file can be trusted. The client would open such an archive read-only. A
+seal stream that was removed is reported like one that does not match. One
+thing escapes this check by construction: the few bytes where the seal
+stream stores its own digest. After such a warning, the files extracted are
+not vouched for: a file whose own seal was removed from the catalog is
+extracted like one that never had any.
 
 Extraction recreates the directory hierarchy, refuses entry names that would
 write outside the target directory, and checks every decrypted file against the
@@ -201,12 +218,13 @@ extraction.
 
 ## Create
 
-:::caution[Young]
+:::caution[Keep a copy]
 The official client opens archives produced by `create` without reporting an
-alteration, and extracts their files byte for byte: the
-[integrity seals](/format/integrity/), per-file ones included, are the ones it
-would have written. This is checked against two versions of the free client,
-2025.1.14 and 2026.3.6, and no other.
+alteration: the [integrity seals](/format/integrity/), per-file ones
+included, are the ones it would have written. This is checked against two
+versions of the free client, 2025.1.14 and 2026.3.6, and no other; that the
+client extracts their files byte for byte, archives above 1 MiB and the
+PBKDF2 derivation were checked on 2026.3.6 only.
 Keep another copy of anything that matters.
 :::
 
@@ -223,7 +241,7 @@ oxzed create -o archive.zed data.bin --key-size 256
 | `-l`, `--login <LOGIN>` | name of the password access entry; default `user` |
 | `--key-size <128\|256>` | AES key size; default 128 |
 | `--kdf <pkcs12-sha256\|pbkdf2-sha512>` | password derivation; the default, `pkcs12-sha256`, is what the 2025 client writes and the 2026 one still reads, `pbkdf2-sha512` is what the 2026 client writes |
-| `--template <ARCHIVE>` | copies the auxiliary property set from an archive **the official client wrote** (oxzed's own have none), so that all six [seal digests](/format/integrity/) are emitted rather than four; not needed for the client to accept the archive |
+| `--template <ARCHIVE>` | copies the auxiliary property set from an archive **the official client wrote** (oxzed's own have none, unless made with `--template`), so that all six [seal digests](/format/integrity/) are emitted rather than four; not needed for the client to accept the archive |
 | `--password-stdin` | reads the password from standard input |
 
 Every file lands at the archive's root under its base name, so two files with
@@ -231,9 +249,12 @@ the same name are refused. A directory is refused: give the files themselves.
 So is a name that could not be extracted again: one holding `/`, `\` or a
 control character, `.` or `..`, or one starting like a Windows drive (`C:`).
 Each file is recorded with its own modification date, as the client does.
-Files are
-read into memory whole: `create`, `add` and `extract` need about four times
-the size of the largest file.
+The archive is written beside its destination and renamed into place once
+complete: an interrupted `create` leaves no half-written file under that name.
+Everything is held in memory: `create` needs about four times the total size
+of its inputs, a command that modifies an archive about three times the size
+of the archive, even to add one small file or change a password, and
+`extract` about twice the archive plus its largest file.
 
 The archive gets a single password access entry,
 named after `--login`. When the password is typed rather than piped, it is
@@ -307,14 +328,14 @@ untouched.
 What follows from that:
 
 - the archive's directory must be writable, and have room for a second copy;
-- the new file is written as `<archive>.oxzed-<pid>.tmp`. A failure removes
+- the new file is written as `<archive>.oxzed-<pid>-<n>.tmp`. A failure removes
   it; a killed process leaves it behind, and on Linux the next modification
   of that archive clears it;
 - a read-only archive is refused, and a symbolic link is followed: the file
   it points to is the one replaced;
 - the archive is locked while it is modified: a second modification started
-  meanwhile is refused with `another oxzed is modifying it`, and can simply
-  be run again;
+  meanwhile is refused with `this archive is being modified by another
+  process`, and can simply be run again;
 - the check reads the whole archive, so a file already damaged before the
   change makes it fail: `rm` that file first.
 
@@ -343,7 +364,7 @@ with a damaged archive:
 |---|---|
 | `wrong password` | the password verifier did not match |
 | `no access entry for user "..." in this archive` | `--login` names an entry the archive does not have |
-| `several password access entries (...); use --login` | the archive has several; choose one. Said before any password is asked |
+| `several password access entries (...): one must be named` | the archive has several; choose one with `--login`. Said before any password is asked |
 | `the two passwords differ; nothing was written` | the confirmation typed at the prompt was not the same |
 | `no password on standard input: one line is expected per password` | `--password-stdin` met the end of its input |
 | `an empty password is refused; nothing was written` | `create`, `add-user` or `passwd` was given an empty new password |
@@ -355,7 +376,8 @@ with a damaged archive:
 | `orphan entry ...` / `cycle in the directory hierarchy` / `invalid entry identifier ...` | a malformed hierarchy |
 | `... already exists; use --overwrite to replace it` | `extract` would replace a file, or `create` its output |
 | `... is one of the files to encrypt ...` / `... cannot be added to itself` | the archive was named among its own inputs |
-| `reading ...: the file is truncated or damaged`, `malformed TLV structure`, `stream ... missing from the container`, `zlib decompression: ...`, `N bytes decrypted, M declared by the catalog` | the archive is damaged; `list` may still show what it held |
+| `failed to fill whole buffer` | the archive is truncated |
+| `malformed TLV structure`, `damaged archive: ...`, `stream ... missing from the container`, `zlib decompression: ...`, `N bytes decrypted, M declared by the catalog` | the archive is damaged; `list` may still show what it held |
 | `the command completed, but its output could not be written` | standard output failed, a full disk for instance; the work itself was done |
 | `"..." cannot be stored in an archive: ...` | `create` or `add` was given a file whose name could not be extracted again |
 | `... is a directory: give the files themselves ...` | `create` or `add` was given a directory |
@@ -364,10 +386,13 @@ with a damaged archive:
 | `...: the stored stream does not match its seal ...` | the file's encrypted data was modified after the archive was created |
 | `unsupported access method: this access entry uses an RSA key ...` | `--login` names a certificate access; use a password access of the same archive |
 | `no file named "..." in this archive` | `rm` was given a path the archive does not hold |
-| `"..." is a directory; only files can be removed` | `rm` was given a directory |
+| `"..." is a directory, not a file` | `rm` was given a directory; it removes files only |
+| `this archive is being modified by another process` | another oxzed is modifying it; run the command again once it is done |
+| `... is read-only` | `create --overwrite` was given a read-only file to replace |
+| `directories nested more than 255 levels deep` | a hostile or damaged catalog |
 | `an access entry named "..." already exists in this archive` | `add-user` was given a login already in use |
 | `"..." is the access that opened the archive; open it with another one to remove it` | `rm-user` was asked to remove the access it is using |
 | `"..." is a mandatory access and cannot be removed` | `rm-user` was given a recovery access |
-| `this archive cannot be modified: ...` | another oxzed is modifying it, or the file is read-only, or it has no `_seals` property or no seal key (archives older than the seals), or it holds metadata oxzed would lose |
+| `this archive cannot be modified: ...` | the file is read-only, or it has no `_seals` property or no seal key (archives older than the seals), or it holds metadata oxzed would lose |
 | `the modified archive failed its own check (...)` | the rewritten archive did not read back correctly, most often because a file in the original was already damaged; the original is untouched |
 | `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` or `add` |

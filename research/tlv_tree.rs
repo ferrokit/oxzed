@@ -2,7 +2,7 @@
 //! tags and lengths, values only when short. Meant for `diff`, to see what one
 //! client version writes that another does not.
 //!
-//! usage: tlv_tree <archive.zed> [--hex]
+//! usage: `tlv_tree` <archive.zed> [--hex]
 //!
 //! `--hex` prints every value in full, for feeding a field to another tool.
 

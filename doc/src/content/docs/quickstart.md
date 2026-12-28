@@ -62,12 +62,12 @@ the reminder), asks for the account's password, twice, then writes the
 container:
 
 ```
-WARNING: `create` is young. Encryption, integrity seals and the seal stream are
-verified against the official ZED! client, which accepts these archives without
-a warning, but keep another copy of anything that matters.
+Reminder: keep another copy of anything that matters. What oxzed writes is
+checked against the official ZED! client, which opens it without a warning,
+but oxzed is not that client.
 Password:
 Confirm password:
-Archive written: secret.zed (1 file, 2 seal pairs, seal stream emitted)
+Archive written: secret.zed (1 file, 2 seal pairs)
 ```
 
 The last line says the container carries the integrity seals ZED! expects.
@@ -229,8 +229,8 @@ To cut someone off for good, create a new container.
 - **An empty password is refused** when creating a container or an account.
 - **A lost password cannot be recovered**, by oxzed or by ZED!. Add a second
   account if that matters.
-- **A file is read into memory whole**: count about four times the size of
-  the largest file.
+- **Everything is held in memory**: creating a container takes about four
+  times the total size of its files.
 - **A wrong password** is answered with `wrong password`, and nothing is
   written.
 - **The original is never patched.** `add`, `rm`, `add-user`, `rm-user` and

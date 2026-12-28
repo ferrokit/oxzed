@@ -1,8 +1,8 @@
 //! Archive metadata model and parsing of the `_ctlfile` / `_catalog` TLV.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use crate::crypto::{self, EncryptionMode, HashFunc};
+use crate::crypto::{self, Derivation, EncryptionMode};
 use crate::error::{Error, Result};
 use crate::tlv::{as_u32, as_u64_le, as_utf16, filetime_to_unix, Tag, Tlv};
 
@@ -12,98 +12,131 @@ pub(crate) const T_FILEPROPS: Tag = Tag::new([0x80, 0x11, 0x06, 0x00]);
 pub(crate) const T_ARCHIVE_EXTRAPROPS: Tag = Tag::new([0x00, 0x1b, 0x06, 0x00]);
 pub(crate) const T_ACCESSLIST: Tag = Tag::new([0x80, 0x14, 0x06, 0x00]);
 
-const T_ARCHIVE_PATHNAME: Tag = Tag::new([0x00, 0x23, 0x04, 0x00]);
-const T_ENCRYPTION_MODE: Tag = Tag::new([0x80, 0x27, 0x02, 0x00]);
-const T_ENCRYPTION_STRENGTH: Tag = Tag::new([0x80, 0x26, 0x02, 0x00]);
-const T_FILES_IV: Tag = Tag::new([0x80, 0x28, 0x05, 0x00]);
+pub(crate) const T_ARCHIVE_PATHNAME: Tag = Tag::new([0x00, 0x23, 0x04, 0x00]);
+pub(crate) const T_ENCRYPTION_MODE: Tag = Tag::new([0x80, 0x27, 0x02, 0x00]);
+pub(crate) const T_ENCRYPTION_STRENGTH: Tag = Tag::new([0x80, 0x26, 0x02, 0x00]);
+pub(crate) const T_FILES_IV: Tag = Tag::new([0x80, 0x28, 0x05, 0x00]);
 
-const T_ARCHIVE_CREATIONTIME: Tag = Tag::new([0x00, 0xc4, 0x05, 0x00]);
-const T_ARCHIVE_CREATEDWITH: Tag = Tag::new([0x00, 0xc0, 0x04, 0x00]);
+pub(crate) const T_ARCHIVE_CREATIONTIME: Tag = Tag::new([0x00, 0xc4, 0x05, 0x00]);
+pub(crate) const T_ARCHIVE_CREATEDWITH: Tag = Tag::new([0x00, 0xc0, 0x04, 0x00]);
 
 pub(crate) const T_PASSWORDUSER: Tag = Tag::new([0x80, 0x61, 0x06, 0x00]);
 pub(crate) const T_RSAUSER: Tag = Tag::new([0x80, 0x62, 0x06, 0x00]);
 pub(crate) const T_LOGIN: Tag = Tag::new([0x80, 0x71, 0x04, 0x00]);
-const T_PRIV1: Tag = Tag::new([0x80, 0x7e, 0x01, 0x00]);
-const T_PRIV2: Tag = Tag::new([0x00, 0x83, 0x02, 0x00]);
-const T_USER_CREATIONTIME: Tag = Tag::new([0x00, 0x84, 0x05, 0x00]);
-const T_PBE_SALT: Tag = Tag::new([0x80, 0x76, 0x05, 0x00]);
-const T_PBE_ITER: Tag = Tag::new([0x80, 0x77, 0x02, 0x00]);
-const T_PKCS12_HASHFUNC: Tag = Tag::new([0x80, 0x78, 0x02, 0x00]);
-const T_PBA_SALT: Tag = Tag::new([0x80, 0x7a, 0x05, 0x00]);
-const T_PBA_ITER: Tag = Tag::new([0x80, 0x7b, 0x02, 0x00]);
-const T_PBA_CHECKSUM: Tag = Tag::new([0x80, 0x79, 0x05, 0x00]);
-const T_FILES_KEY_CIPHERTEXT: Tag = Tag::new([0x80, 0x74, 0x05, 0x00]);
+pub(crate) const T_PRIV1: Tag = Tag::new([0x80, 0x7e, 0x01, 0x00]);
+pub(crate) const T_PRIV2: Tag = Tag::new([0x00, 0x83, 0x02, 0x00]);
+pub(crate) const T_USER_CREATIONTIME: Tag = Tag::new([0x00, 0x84, 0x05, 0x00]);
+pub(crate) const T_PBE_SALT: Tag = Tag::new([0x80, 0x76, 0x05, 0x00]);
+pub(crate) const T_PBE_ITER: Tag = Tag::new([0x80, 0x77, 0x02, 0x00]);
+pub(crate) const T_PKCS12_HASHFUNC: Tag = Tag::new([0x80, 0x78, 0x02, 0x00]);
+pub(crate) const T_PBA_SALT: Tag = Tag::new([0x80, 0x7a, 0x05, 0x00]);
+pub(crate) const T_PBA_ITER: Tag = Tag::new([0x80, 0x7b, 0x02, 0x00]);
+pub(crate) const T_PBA_CHECKSUM: Tag = Tag::new([0x80, 0x79, 0x05, 0x00]);
+pub(crate) const T_FILES_KEY_CIPHERTEXT: Tag = Tag::new([0x80, 0x74, 0x05, 0x00]);
 const T_CERTIFICATE: Tag = Tag::new([0x80, 0x7d, 0x05, 0x00]);
 
-const T_FILE_ID: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
-const T_FILENAME_HALFANON: Tag = Tag::new([0x80, 0x31, 0x04, 0x00]);
-const T_FILENAME_CIPHERTEXT: Tag = Tag::new([0x00, 0x38, 0x05, 0x00]);
-const T_FILE_SIZE: Tag = Tag::new([0x80, 0x33, 0x05, 0x00]);
-const T_FILE_LASTWRITETIME: Tag = Tag::new([0x80, 0x35, 0x05, 0x00]);
-const T_PARENT_DIRECTORY_ID: Tag = Tag::new([0x00, 0x37, 0x05, 0x00]);
+pub(crate) const T_FILE_ID: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
+pub(crate) const T_FILENAME_HALFANON: Tag = Tag::new([0x80, 0x31, 0x04, 0x00]);
+pub(crate) const T_FILENAME_CIPHERTEXT: Tag = Tag::new([0x00, 0x38, 0x05, 0x00]);
+pub(crate) const T_FILE_SIZE: Tag = Tag::new([0x80, 0x33, 0x05, 0x00]);
+pub(crate) const T_FILE_LASTWRITETIME: Tag = Tag::new([0x80, 0x35, 0x05, 0x00]);
+pub(crate) const T_PARENT_DIRECTORY_ID: Tag = Tag::new([0x00, 0x37, 0x05, 0x00]);
 const T_IS_DIR: Tag = Tag::new([0x80, 0x32, 0x01, 0x00]);
 
 // --- Model -----------------------------------------------------------------
 
 /// Global archive properties.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct GlobalProps {
+    /// The name the archive was created under; `(none)` in what the current
+    /// client writes.
     pub archive_pathname: Option<String>,
+    /// The encryption mode as stored, kept to report an unknown code.
     pub mode_code: u32,
+    /// The encryption mode, when its code is a known one.
     pub mode: Option<EncryptionMode>,
     /// AES key size **in bytes**, as stored.
     pub strength_bytes: u32,
+    /// The IV every file's own IV is derived from, 16 bytes.
     pub files_iv: Vec<u8>,
 }
 
 /// Additional properties, all optional.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ExtraProps {
+    /// Identifier of the product that created the archive.
     pub created_with: Option<String>,
+    /// When the archive was created, as a Unix timestamp.
     pub creation_time: Option<i64>,
 }
 
 /// Method giving access to the archive key.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum AccessKind {
+    /// A password, from which the key wrapping the archive key is derived.
     Password {
+        /// Iterations of the derivation that yields the wrapping key (PBE).
         pbe_iter: Option<u32>,
+        /// Iterations of the derivation that yields the verifier (PBA).
         pba_iter: Option<u32>,
+        /// The derivation as stored, kept to report an unknown code.
         hashfunc_code: Option<u32>,
-        hashfunc: Option<HashFunc>,
+        /// The derivation, when its code is a known one.
+        hashfunc: Option<Derivation>,
+        /// Salt of the PBE derivation.
         pbe_salt: Vec<u8>,
+        /// Salt of the PBA derivation.
         pba_salt: Vec<u8>,
         /// Password verifier (PBA derivation, 8 bytes).
         pba_checksum: Vec<u8>,
     },
+    /// An RSA key pair: the archive key is wrapped for a certificate. Listed,
+    /// not usable: oxzed does not open an archive this way.
     Rsa {
+        /// The X.509 certificate, DER-encoded.
         certificate: Vec<u8>,
     },
 }
 
-#[derive(Debug)]
+/// An access entry: one way, for one person, to obtain the archive key.
+#[derive(Debug, Clone)]
 pub struct Access {
+    /// The login, stored in clear.
     pub login: String,
+    /// How the archive key is obtained.
     pub kind: AccessKind,
+    /// Whether the access administers the archive, as the one it was
+    /// created with does.
     pub is_admin: bool,
+    /// Whether the archive's policy forbids removing this access.
     pub is_mandatory: bool,
+    /// When the access was added, as a Unix timestamp.
     pub creation_time: Option<i64>,
     /// The archive key, itself encrypted with the key derived from the secret.
     pub files_key_ciphertext: Vec<u8>,
 }
 
 /// A catalog entry: file or directory.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Entry {
+    /// The entry's identifier, 16 bytes: it names the stream and diversifies
+    /// the IV.
     pub file_id: Vec<u8>,
+    /// The identifier of the directory holding the entry; empty or all zeros
+    /// at the root.
     pub parent_id: Vec<u8>,
     /// Half-anonymized name, stored **in clear** in the archive (e.g.
     /// `File1.txt`). The real name is encrypted with the archive key and
     /// requires the password.
     pub halfanon: Option<String>,
+    /// The real name, encrypted with the archive key.
     pub filename_ciphertext: Vec<u8>,
+    /// The size of the content once decrypted and decompressed, in bytes.
     pub size: Option<u64>,
+    /// When the file was last modified, as a Unix timestamp.
     pub last_write: Option<i64>,
+    /// Whether the entry is a directory.
     pub is_dir: bool,
     /// Seal of the content (`00400500`), when the entry carries one. See
     /// [`crate::seals::file_seal`].
@@ -113,6 +146,13 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Whether the entry sits at the archive's root rather than in a
+    /// directory: its parent identifier is empty or all zeros.
+    #[must_use]
+    pub fn is_at_root(&self) -> bool {
+        is_root(&self.parent_id)
+    }
+
     /// Name of the MS-CFB stream holding the content.
     ///
     /// The identifier's first fifteen bytes, shuffled as the specification
@@ -125,37 +165,58 @@ impl Entry {
     /// fifteenth byte is zero too; ZED! FREE 2026.3.6 does not find a stream
     /// named that shorter way and hides the file. See
     /// [`Entry::legacy_stream_name`].
+    #[must_use]
     pub fn stream_name(&self) -> Option<String> {
-        self.shuffled_id()
-            .map(|id| hex::encode_upper(&id[..STREAM_NAME_BYTES]))
+        let id: &[u8; 16] = self.file_id.as_slice().try_into().ok()?;
+        Some(stream_name(id))
     }
 
     /// The name `zedie.py`, and early versions of oxzed, derive: every trailing
     /// zero byte stripped. `None` when it is the same as
     /// [`Entry::stream_name`], which is the case for 255 identifiers in 256.
     /// Only read as a fallback, never written.
+    #[must_use]
     pub fn legacy_stream_name(&self) -> Option<String> {
-        let id = self.shuffled_id()?;
+        let id = shuffled_id(self.file_id.as_slice().try_into().ok()?);
         let end = id.iter().rposition(|&b| b != 0).map_or(0, |p| p + 1);
         (end != STREAM_NAME_BYTES).then(|| hex::encode_upper(&id[..end]))
     }
+}
 
-    fn shuffled_id(&self) -> Option<[u8; 16]> {
-        const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
-        let id: &[u8; 16] = self.file_id.as_slice().try_into().ok()?;
-        Some(ORDER.map(|i| id[i]))
-    }
+/// Name of the stream of the file with this identifier, as
+/// [`Entry::stream_name`] describes it.
+pub(crate) fn stream_name(file_id: &[u8; 16]) -> String {
+    hex::encode_upper(&shuffled_id(file_id)[..STREAM_NAME_BYTES])
+}
+
+fn shuffled_id(id: &[u8; 16]) -> [u8; 16] {
+    const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+    ORDER.map(|i| id[i])
+}
+
+/// Whether an identifier is the root's: empty or all zeros.
+fn is_root(id: &[u8]) -> bool {
+    id.is_empty() || id.iter().all(|&b| b == 0)
 }
 
 /// Bytes of a file identifier that name its stream.
 const STREAM_NAME_BYTES: usize = 15;
 
+/// Deepest nesting of directories accepted. No real archive comes near it:
+/// the limit keeps a hostile catalog from costing time and memory in
+/// proportion to the square of its length.
+pub const MAX_DEPTH: usize = 255;
+
 /// All the metadata readable without a password.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Metadata {
+    /// The encryption parameters.
     pub global: GlobalProps,
+    /// Who created the archive, and when.
     pub extra: ExtraProps,
+    /// The access entries.
     pub access: Vec<Access>,
+    /// The catalog: every file and directory, in stored order.
     pub entries: Vec<Entry>,
     /// Names of the OLEPS properties present, to report unknown additions.
     pub property_names: Vec<String>,
@@ -232,8 +293,6 @@ impl Metadata {
     /// this directory" ambiguous: such a directory can be its own child, which
     /// no ordering detects and which sends a recursive walk into a loop.
     pub fn hierarchy_order(&self) -> Result<Vec<&Entry>> {
-        let is_root = |id: &[u8]| id.is_empty() || id.iter().all(|&b| b == 0);
-
         let mut seen: HashSet<&[u8]> = HashSet::with_capacity(self.entries.len());
         for e in &self.entries {
             if e.is_dir && is_root(&e.file_id) {
@@ -255,21 +314,32 @@ impl Metadata {
         // so placing it early never helps.
         remaining.sort_by_key(|e| !e.is_dir);
 
-        let mut known: HashSet<&[u8]> = HashSet::new();
+        // Each directory placed so far, with how deep it is nested.
+        let mut known: HashMap<&[u8], usize> = HashMap::new();
         let mut order: Vec<&Entry> = Vec::with_capacity(remaining.len());
 
         while !remaining.is_empty() {
             let before = remaining.len();
+            let mut too_deep = false;
             remaining.retain(|e| {
-                let ready = is_root(&e.parent_id) || known.contains(e.parent_id.as_slice());
-                if ready {
-                    if e.is_dir {
-                        known.insert(&e.file_id);
-                    }
-                    order.push(e);
+                let depth = if is_root(&e.parent_id) {
+                    Some(1)
+                } else {
+                    known.get(e.parent_id.as_slice()).map(|d| d + 1)
+                };
+                let Some(depth) = depth else {
+                    return true;
+                };
+                too_deep |= depth > MAX_DEPTH;
+                if e.is_dir {
+                    known.insert(&e.file_id, depth);
                 }
-                !ready
+                order.push(e);
+                false
             });
+            if too_deep {
+                return Err(Error::HierarchyTooDeep(MAX_DEPTH));
+            }
 
             if remaining.len() == before {
                 // No more progress: either a parent is missing, or the
@@ -416,7 +486,7 @@ fn parse_access(u: &Tlv, by_password: bool) -> Result<Access> {
                 .map(|v| as_u32("pba_iter", v))
                 .transpose()?,
             hashfunc_code: code,
-            hashfunc: code.and_then(HashFunc::from_code),
+            hashfunc: code.and_then(Derivation::from_code),
             pbe_salt: u.get(T_PBE_SALT).unwrap_or_default().to_vec(),
             pba_salt: u.get(T_PBA_SALT).unwrap_or_default().to_vec(),
             pba_checksum: u.get(T_PBA_CHECKSUM).unwrap_or_default().to_vec(),

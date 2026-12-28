@@ -32,25 +32,49 @@
 //!
 //! Requires the archive's secondary key, so an archive without the
 //! `801c0600` block, the 2017 layout, is refused.
+//!
+//! # Errors
+//!
+//! Every function here can fail the way opening an archive does, and in a
+//! few ways of its own:
+//!
+//! - [`Error::Io`], [`Error::NotCfb`], [`Error::MissingMetadataStream`] and
+//!   the `Malformed` errors when the file cannot be read or is not a sound
+//!   `.zed` archive, and [`Error::Io`] again when the new file cannot be
+//!   written beside it;
+//! - [`Error::NoSuchUser`], [`Error::AmbiguousUser`],
+//!   [`Error::UnsupportedAccess`] and [`Error::WrongPassword`] for the login
+//!   and the password that open it;
+//! - [`Error::Locked`] while another process modifies the same archive;
+//! - [`Error::NotEditable`] when the file is read-only, when it has no seals
+//!   or no secondary key, or when its metadata hold a property oxzed would
+//!   drop;
+//! - [`Error::EditCheck`] when the new archive does not read back as
+//!   intended, and the errors of [`Metadata::hierarchy_order`] or
+//!   [`Error::MissingStream`] when the catalog it carries over was already
+//!   inconsistent.
+//!
+//! Whatever the error, the original is left as it was.
 
 use std::collections::HashSet;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use zeroize::Zeroizing;
 
+use crate::atomic::Existing;
 use crate::cfb::{Container, METADATA_STREAM};
 use crate::create::{Input, SEAL_STREAM};
-use crate::crypto::HashFunc;
+use crate::crypto::Derivation;
 use crate::error::{Error, Result};
 use crate::extract;
 use crate::meta::{
-    AccessKind, Entry, Metadata, T_ACCESSLIST, T_FILEPROPS, T_LOGIN, T_PASSWORDUSER, T_RSAUSER,
+    AccessKind, Entry, Metadata, T_ACCESSLIST, T_FILEPROPS, T_FILES_KEY_CIPHERTEXT, T_FILE_ID,
+    T_LOGIN, T_PASSWORDUSER, T_PBA_CHECKSUM, T_PBA_ITER, T_PBA_SALT, T_PBE_ITER, T_PBE_SALT,
+    T_PKCS12_HASHFUNC, T_RSAUSER,
 };
-use crate::seals::Verdict;
+use crate::seals::{Defect, Verdict};
 use crate::tlv::{Tag, Tlv};
-
-const T_FILE_ID: Tag = Tag::new([0x80, 0x30, 0x05, 0x00]);
 
 /// An archive read whole and unlocked, ready to be changed and written back.
 struct Opened {
@@ -80,9 +104,7 @@ struct Opened {
 fn lock(path: &Path) -> Result<std::fs::File> {
     let file = std::fs::File::open(path)?;
     if file.try_lock().is_err() {
-        return Err(Error::NotEditable(
-            "another oxzed is modifying it; run the command again once it is done".into(),
-        ));
+        return Err(Error::Locked);
     }
     // Between opening and locking, a change may have replaced the file
     // behind the name: what is locked must still be what the name leads to.
@@ -91,41 +113,10 @@ fn lock(path: &Path) -> Result<std::fs::File> {
         use std::os::unix::fs::MetadataExt;
         let (held, named) = (file.metadata()?, std::fs::metadata(path)?);
         if (held.dev(), held.ino()) != (named.dev(), named.ino()) {
-            return Err(Error::NotEditable(
-                "it was replaced just now by another change; run the command again".into(),
-            ));
+            return Err(Error::Locked);
         }
     }
     Ok(file)
-}
-
-/// Removes what a killed oxzed left beside this archive: temporary files
-/// whose process is gone. Only where the system says which processes run.
-fn sweep_stale(path: &Path) {
-    let (Some(dir), Some(name)) = (path.parent(), path.file_name().and_then(|n| n.to_str())) else {
-        return;
-    };
-    if !Path::new("/proc/self").exists() {
-        return;
-    }
-    let prefix = format!("{name}.oxzed-");
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let file_name = entry.file_name();
-        let Some(pid) = file_name
-            .to_str()
-            .and_then(|n| n.strip_prefix(&prefix))
-            .and_then(|n| n.strip_suffix(".tmp"))
-            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
-        else {
-            continue;
-        };
-        if !Path::new("/proc").join(pid).exists() {
-            let _ = std::fs::remove_file(entry.path());
-        }
-    }
 }
 
 fn metadata_path() -> String {
@@ -146,15 +137,7 @@ impl Opened {
         let _lock = lock(path)?;
         let meta = crate::read_metadata(path)?;
         let key = extract::unlock(&meta, login, password)?;
-        let used_login = meta
-            .access
-            .iter()
-            .find(|a| match login {
-                Some(l) => a.login == l,
-                None => matches!(a.kind, AccessKind::Password { .. }),
-            })
-            .map(|a| a.login.clone())
-            .ok_or(Error::MissingField("accesslist"))?;
+        let used_login = extract::pick_access(&meta, login)?.login.clone();
 
         let mut container = Container::open(path)?;
         let props = crate::oleps::parse(&container.metadata_stream()?)?;
@@ -164,7 +147,7 @@ impl Opened {
         if let Some(unknown) = props
             .names()
             .into_iter()
-            .find(|n| !matches!(*n, "_ctlfile" | "_catalog" | "_seals"))
+            .find(|n| !crate::KNOWN_PROPERTIES.contains(n))
         {
             return Err(Error::NotEditable(format!(
                 "its metadata hold a property oxzed does not know, {unknown:?}"
@@ -236,10 +219,29 @@ impl Opened {
 
         // The root digest covers the finished file. The seal stream itself is
         // carried over as it was, date included: only its digest changes.
-        if self.nodes.iter().any(|(n, _)| *n == seal_stream_path()) {
+        if self.has_seal_stream() {
             crate::seals::finalize_container(path, &self.seal_key)?;
         }
         Ok(())
+    }
+
+    /// The password derivation of the access that opened the archive, for an
+    /// entry written beside it or in its place: PBKDF2 where the 2026 client
+    /// wrote it, PKCS#12 over SHA-256 otherwise, PKCS#12 over SHA-1 included,
+    /// which no client was seen writing.
+    fn derivation(&self) -> Derivation {
+        let used = self.meta.access.iter().find(|a| a.login == self.used_login);
+        match used.map(|a| &a.kind) {
+            Some(AccessKind::Password {
+                hashfunc: Some(Derivation::Pbkdf2Sha512),
+                ..
+            }) => Derivation::Pbkdf2Sha512,
+            _ => Derivation::Pkcs12Sha256,
+        }
+    }
+
+    fn has_seal_stream(&self) -> bool {
+        self.nodes.iter().any(|(n, _)| *n == seal_stream_path())
     }
 
     fn remove_stream(&mut self, entry: &Entry) {
@@ -250,26 +252,6 @@ impl Opened {
             .collect();
         self.nodes.retain(|(n, _)| !names.contains(n));
     }
-}
-
-/// Where the new archive is written before it replaces the original.
-fn temporary(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".oxzed-{}.tmp", std::process::id()));
-    path.with_file_name(name)
-}
-
-/// Creates an empty file only its owner can read.
-fn private_file(path: &Path) -> Result<()> {
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path)?;
-    Ok(())
 }
 
 /// Writes the changed archive beside the original, checks it, and puts it in
@@ -283,27 +265,16 @@ fn commit(
     password: &str,
     check: impl FnOnce(&Path, &Metadata, &[u8]) -> Result<()>,
 ) -> Result<()> {
-    // A symbolic link is followed: the file it names is the archive, and
-    // the link stays a link.
-    let path = &std::fs::canonicalize(path)?;
-    sweep_stale(path);
-    let tmp = temporary(path);
-    let result = (|| {
-        // Private from the first byte, whatever the umask: the original's
-        // permissions are only copied once the file is complete.
-        private_file(&tmp)?;
-        opened.write(&tmp)?;
-        verify(&tmp, &opened.used_login, password, check)?;
-        if let Ok(original) = std::fs::metadata(path) {
-            std::fs::set_permissions(&tmp, original.permissions())?;
-        }
-        std::fs::rename(&tmp, path)?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    crate::atomic::write(path, Existing::Replace, |tmp| {
+        opened.write(tmp)?;
+        verify(
+            tmp,
+            &opened.used_login,
+            password,
+            opened.has_seal_stream(),
+            check,
+        )
+    })
 }
 
 /// Reopens a written archive and checks what a reader will check: the secret
@@ -312,6 +283,7 @@ fn verify(
     path: &Path,
     login: &str,
     password: &str,
+    sealed: bool,
     check: impl FnOnce(&Path, &Metadata, &[u8]) -> Result<()>,
 ) -> Result<()> {
     let failed = |what: String| Error::EditCheck(what);
@@ -325,17 +297,13 @@ fn verify(
     let ctl_blob = props.get("_ctlfile")?;
     let seal_key = crate::seals::seal_key(&crate::meta::deobfuscate_ctlfile(ctl_blob)?, &key)?;
 
-    let verdicts = crate::seals::verify(
-        props.get("_seals")?,
-        &seal_key,
-        ctl_blob,
-        props.get("_catalog")?,
-        None,
-    )?;
-    for (object, verdict) in verdicts {
-        if verdict == Verdict::Altered {
-            return Err(failed(format!("the seal of {object} does not match")));
-        }
+    // An archive that came without a seal stream leaves without one: that
+    // absence is not this change's doing.
+    if let Some(defect) = crate::seals::container_defects(path, &seal_key)?
+        .into_iter()
+        .find(|d| sealed || *d != Defect::NoSealStream)
+    {
+        return Err(failed(defect.to_string()));
     }
 
     for entry in meta.entries.iter().filter(|e| !e.is_dir) {
@@ -354,80 +322,54 @@ fn verify(
         }
     }
 
-    let file = std::fs::read(path)?;
-    if let Ok(at) = crate::seals::find_payload(&file) {
-        let stored = container
-            .read_stream(SEAL_STREAM)?
-            .and_then(|s| crate::seals::stream_root(&s));
-        let computed = crate::seals::root_digest(&file, at, &seal_key)?;
-        if stored.as_deref() != Some(computed.as_slice()) {
-            return Err(failed("the root digest does not match".into()));
-        }
-    }
-
     check(path, &meta, &key)
-}
-
-fn is_root(id: &[u8]) -> bool {
-    id.is_empty() || id.iter().all(|&b| b == 0)
 }
 
 /// Real names of the entries at the archive's root.
 fn root_names(meta: &Metadata, key: &[u8]) -> Result<HashSet<String>> {
     meta.entries
         .iter()
-        .filter(|e| is_root(&e.parent_id))
+        .filter(|e| e.is_at_root())
         .map(|e| extract::filename(meta, key, e))
         .collect()
-}
-
-fn extension(name: &str) -> &str {
-    name.rsplit_once('.').map_or("", |(_, e)| e)
-}
-
-/// The next free half-anonymized name for this extension: `File<n>.<ext>`
-/// with `n` one above the highest the catalog already uses, so that a name
-/// freed by a removal is not handed out twice.
-fn next_halfanon(taken: &[String], name: &str) -> String {
-    let ext = extension(name);
-    let highest = taken
-        .iter()
-        .filter(|t| extension(t) == ext)
-        .filter_map(|t| {
-            let stem = t.rsplit_once('.').map_or(t.as_str(), |(s, _)| s);
-            let stem = if ext.is_empty() { t.as_str() } else { stem };
-            stem.strip_prefix("File")?.parse::<u64>().ok()
-        })
-        .max()
-        .unwrap_or(0);
-    if ext.is_empty() {
-        format!("File{}", highest + 1)
-    } else {
-        format!("File{}.{ext}", highest + 1)
-    }
 }
 
 /// Adds files at the root of an existing archive.
 ///
 /// A name already used at the root is refused, among the inputs as well as
 /// against the archive: nothing is replaced.
-pub fn add_files(path: &Path, login: Option<&str>, password: &str, inputs: &[Input]) -> Result<()> {
+///
+/// # Errors
+///
+/// [`Error::UnusableName`] for a name no reader could extract, before the
+/// archive is even opened; [`Error::DuplicateName`] for a name the root
+/// already holds or that two inputs share; [`Error::UnsupportedValue`] and
+/// [`Error::BadFieldSize`] for encryption parameters oxzed cannot write
+/// with; [`Error::Rng`] when the system has no random source; and the
+/// errors [common to every change](self#errors).
+pub fn add_files(
+    path: impl AsRef<Path>,
+    login: Option<&str>,
+    password: &str,
+    inputs: &[Input],
+) -> Result<()> {
+    let path = path.as_ref();
     crate::create::check_input_names(inputs)?;
     let mut opened = Opened::read(path, login, password)?;
 
-    let mode = opened.meta.global.mode.ok_or(Error::UnsupportedValue {
-        field: "encryption_mode",
-        value: opened.meta.global.mode_code,
-    })?;
+    let mode = extract::encryption_mode(&opened.meta)?;
     let files_iv = extract::files_iv(&opened.meta)?;
 
     let mut names = root_names(&opened.meta, &opened.key)?;
-    let mut halfanons: Vec<String> = opened
+    let mut halfanons = crate::create::Halfanon::default();
+    for taken in opened
         .meta
         .entries
         .iter()
-        .filter_map(|e| e.halfanon.clone())
-        .collect();
+        .filter_map(|e| e.halfanon.as_deref())
+    {
+        halfanons.seen(taken);
+    }
     let now = crate::create::now_unix();
 
     let mut catalog = Tlv::parse(&opened.catalog)?.encode();
@@ -435,7 +377,7 @@ pub fn add_files(path: &Path, login: Option<&str>, password: &str, inputs: &[Inp
         if !names.insert(input.name.clone()) {
             return Err(Error::DuplicateName(input.name.clone()));
         }
-        let halfanon = next_halfanon(&halfanons, &input.name);
+        let halfanon = halfanons.next(&input.name);
         let file = crate::create::new_file(
             mode,
             &opened.key,
@@ -447,7 +389,6 @@ pub fn add_files(path: &Path, login: Option<&str>, password: &str, inputs: &[Inp
             now,
             input.modified,
         )?;
-        halfanons.push(halfanon);
         catalog.extend(file.entry);
         opened
             .nodes
@@ -461,7 +402,7 @@ pub fn add_files(path: &Path, login: Option<&str>, password: &str, inputs: &[Inp
             let entry = meta
                 .entries
                 .iter()
-                .filter(|e| is_root(&e.parent_id) && !e.is_dir)
+                .filter(|e| e.is_at_root() && !e.is_dir)
                 .find(|e| extract::filename(meta, key, e).ok().as_deref() == Some(&input.name))
                 .ok_or_else(|| Error::EditCheck(format!("{:?} is missing", input.name)))?;
             if extract::file_contents(&mut container, meta, key, entry)? != input.data {
@@ -499,12 +440,20 @@ fn entry_paths<'a>(meta: &'a Metadata, key: &[u8]) -> Result<Vec<(String, &'a En
 ///
 /// All the names are resolved before anything is written: one that matches
 /// nothing, or a directory, fails the whole call. Returns the paths removed.
+///
+/// # Errors
+///
+/// [`Error::NoSuchFile`] for a name that matches no entry and
+/// [`Error::IsDirectory`] for one that matches a directory; the errors of
+/// [`Metadata::hierarchy_order`] when the paths cannot be built; and the
+/// errors [common to every change](self#errors).
 pub fn remove_files(
-    path: &Path,
+    path: impl AsRef<Path>,
     login: Option<&str>,
     password: &str,
-    names: &[String],
+    names: &[impl AsRef<str>],
 ) -> Result<Vec<String>> {
+    let path = path.as_ref();
     let mut opened = Opened::read(path, login, password)?;
 
     let mut doomed: Vec<Vec<u8>> = Vec::new();
@@ -512,13 +461,14 @@ pub fn remove_files(
     {
         let paths = entry_paths(&opened.meta, &opened.key)?;
         for name in names {
+            let name = name.as_ref();
             let wanted = name.trim_start_matches("./").trim_matches('/');
             let (full, entry) = paths
                 .iter()
                 .find(|(p, _)| p == wanted)
-                .ok_or_else(|| Error::NoSuchFile(name.clone()))?;
+                .ok_or_else(|| Error::NoSuchFile(name.to_string()))?;
             if entry.is_dir {
-                return Err(Error::IsDirectory(name.clone()));
+                return Err(Error::IsDirectory(name.to_string()));
             }
             if !doomed.contains(&entry.file_id) {
                 doomed.push(entry.file_id.clone());
@@ -567,13 +517,22 @@ pub fn remove_files(
 /// that opened the archive, so an archive of the 2026 client gets PBKDF2 and
 /// one of the 2025 client PKCS#12. It carries no privilege field, as the
 /// users the client adds.
+///
+/// # Errors
+///
+/// [`Error::BadLogin`] for a new login that is empty or holds a control
+/// character, before the archive is even opened; [`Error::UserExists`] when
+/// an access already carries it; [`Error::MissingField`] when the archive has
+/// no access list to extend; [`Error::Rng`] when the system has no random
+/// source; and the errors [common to every change](self#errors).
 pub fn add_password_access(
-    path: &Path,
+    path: impl AsRef<Path>,
     login: Option<&str>,
     password: &str,
     new_login: &str,
     new_password: &str,
 ) -> Result<()> {
+    let path = path.as_ref();
     crate::create::check_login(new_login)?;
     let mut opened = Opened::read(path, login, password)?;
 
@@ -581,21 +540,8 @@ pub fn add_password_access(
         return Err(Error::UserExists(new_login.to_string()));
     }
 
-    let used = opened
-        .meta
-        .access
-        .iter()
-        .find(|a| a.login == opened.used_login);
-    let derivation = match used.map(|a| &a.kind) {
-        Some(AccessKind::Password {
-            hashfunc: Some(HashFunc::Pbkdf2Sha512),
-            ..
-        }) => HashFunc::Pbkdf2Sha512,
-        _ => HashFunc::Sha256,
-    };
-
-    let access = crate::create::build_password_access_as(
-        derivation,
+    let access = crate::create::build_password_access(
+        opened.derivation(),
         new_login,
         new_password,
         &opened.key,
@@ -684,7 +630,22 @@ impl AccessList {
 ///
 /// The archive key does not change. The removed secret no longer opens this
 /// file, but still opens any copy made before.
-pub fn remove_access(path: &Path, login: Option<&str>, password: &str, doomed: &str) -> Result<()> {
+///
+/// # Errors
+///
+/// [`Error::NoSuchUser`] when no access carries the login to remove,
+/// [`Error::RemovingOwnAccess`] when it is the one that opened the archive,
+/// [`Error::MandatoryAccess`] when the archive's policy keeps it, and
+/// [`Error::NotEditable`] when several entries carry it; [`Error::Rng`] when
+/// the system has no random source; and the errors
+/// [common to every change](self#errors).
+pub fn remove_access(
+    path: impl AsRef<Path>,
+    login: Option<&str>,
+    password: &str,
+    doomed: &str,
+) -> Result<()> {
+    let path = path.as_ref();
     let mut opened = Opened::read(path, login, password)?;
 
     let access = opened
@@ -725,14 +686,14 @@ pub fn remove_access(path: &Path, login: Option<&str>, password: &str, doomed: &
 /// Fields of a `passworduser` entry that depend on the password: the wrapped
 /// archive key, the derivation and its parameters, the verifier.
 const PASSWORD_FIELDS: [Tag; 9] = [
-    Tag::new([0x80, 0x74, 0x05, 0x00]),
+    T_FILES_KEY_CIPHERTEXT,
     Tag::new([0x80, 0x75, 0x02, 0x00]),
-    Tag::new([0x80, 0x76, 0x05, 0x00]),
-    Tag::new([0x80, 0x77, 0x02, 0x00]),
-    Tag::new([0x80, 0x78, 0x02, 0x00]),
-    Tag::new([0x80, 0x79, 0x05, 0x00]),
-    Tag::new([0x80, 0x7a, 0x05, 0x00]),
-    Tag::new([0x80, 0x7b, 0x02, 0x00]),
+    T_PBE_SALT,
+    T_PBE_ITER,
+    T_PKCS12_HASHFUNC,
+    T_PBA_CHECKSUM,
+    T_PBA_SALT,
+    T_PBA_ITER,
     Tag::new([0x80, 0x7c, 0x02, 0x00]),
 ];
 
@@ -745,25 +706,22 @@ const PASSWORD_FIELDS: [Tag; 9] = [
 ///
 /// The archive key does not change: the old password no longer opens this
 /// file, but still opens any copy made before.
+///
+/// # Errors
+///
+/// [`Error::NotEditable`] when several password entries carry the login,
+/// [`Error::MissingField`] when the entry lacks one of the fields to
+/// replace, [`Error::Rng`] when the system has no random source, and the
+/// errors [common to every change](self#errors).
 pub fn change_password(
-    path: &Path,
+    path: impl AsRef<Path>,
     login: Option<&str>,
     password: &str,
     new_password: &str,
 ) -> Result<()> {
+    let path = path.as_ref();
     let mut opened = Opened::read(path, login, password)?;
     let user = opened.used_login.clone();
-
-    let derivation = match opened.meta.access.iter().find(|a| a.login == user) {
-        Some(access) => match &access.kind {
-            AccessKind::Password {
-                hashfunc: Some(HashFunc::Pbkdf2Sha512),
-                ..
-            } => HashFunc::Pbkdf2Sha512,
-            _ => HashFunc::Sha256,
-        },
-        None => HashFunc::Sha256,
-    };
 
     let mut accesses = AccessList::read(&opened)?;
     let at: Vec<usize> = accesses
@@ -780,8 +738,8 @@ pub fn change_password(
 
     // A fresh entry gives the password-dependent fields; they replace the
     // old ones in place, so every other field stays as the creator wrote it.
-    let fresh = crate::create::build_password_access_as(
-        derivation,
+    let fresh = crate::create::build_password_access(
+        opened.derivation(),
         &user,
         new_password,
         &opened.key,

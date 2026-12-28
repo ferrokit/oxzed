@@ -1,0 +1,104 @@
+---
+title: "Le format d'archive .zed"
+description: "oxzed lit et écrit les archives chiffrées .zed de Prim'X ZED!, et documente le format tel que le client officiel l'écrit aujourd'hui."
+template: splash
+hero:
+  title: oxzed
+  image:
+    file: ../../../assets/oxzed-icon.svg
+    alt: "Un cadenas qui rouille, dont l'anse est une demi-roue dentée"
+  tagline: "Lisez et écrivez les archives chiffrées .zed de Prim'X ZED! en ligne de commande, avec le format documenté tel que le client officiel l'écrit aujourd'hui."
+  # These links are relative on purpose. The site is served from a sub-path
+  # (`base`, /oxzed by default), and Starlight does not prefix hero actions
+  # with it. Resolved against this page, which is the base root, `usage/`
+  # becomes <base>/usage/ wherever the site is deployed, including on a fork
+  # under another name.
+  actions:
+    - text: Démarrage rapide
+      link: quickstart/
+      icon: right-arrow
+    - text: Toutes les commandes
+      link: usage/
+      icon: open-book
+      variant: minimal
+    - text: Comprendre le format
+      link: format/overview/
+      icon: open-book
+      variant: minimal
+    - text: Le client officiel
+      link: client/zed-free/
+      icon: open-book
+      variant: minimal
+---
+
+import { Aside, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+<Aside type="caution" title="Interopérabilité uniquement">
+	oxzed est destiné aux archives qui vous appartiennent ou que vous êtes
+	autorisé à ouvrir, et exige toujours le mot de passe de l'archive. Il n'est
+	pas affilié à Prim'X. Voir les [mentions légales](/fr/legal/).
+</Aside>
+
+Une archive `.zed` est l'équivalent d'un `.zip` chiffré à plusieurs
+destinataires : chaque fichier est chiffré avec une **clé d'archive**, elle-même
+chiffrée séparément pour chaque accès (mot de passe, certificat RSA).
+
+Cette documentation décrit le format tel qu'il est **réellement produit** par
+les clients ZED! FREE 2025.1.14 et 2026.3.6, et pas seulement tel que le décrit
+la rétro-ingénierie de 2017.
+Chaque affirmation repose soit sur une source citée, soit sur une observation
+reproductible du client officiel.
+
+<CardGrid>
+	<Card title="Le format" icon="document">
+		Conteneur MS-CFB, métadonnées OLEPS, structures TLV, chiffrement AES par
+		blocs de 512 octets, accès par mot de passe dérivés avec PKCS#12 ou PBKDF2,
+		sceaux d'intégrité à clé.
+	</Card>
+	<Card title="Ce que 2017 ne disait pas" icon="warning">
+		Sept écarts entre la spécification de 2017 et les archives d'aujourd'hui,
+		dont un IV par fichier, qui rend l'extracteur de référence inopérant.
+	</Card>
+	<Card title="Le client" icon="laptop">
+		Le client gratuit, la façon dont chaque résultat est vérifié contre lui, et
+		le bac à sable qui sert à le piloter.
+	</Card>
+	<Card title="Les sources" icon="open-book">
+		La spécification de Sylvain Beucler, l'extracteur de Loïc Dachary, les RFC
+		et les standards Microsoft, et les journaux d'observation.
+	</Card>
+</CardGrid>
+
+## État de l'implémentation
+
+L'outil `oxzed`, écrit en Rust, accompagne cette documentation. C'est aussi
+une [bibliothèque](/fr/library/) pour les programmes Rust.
+
+| | |
+|---|---|
+| Lister une archive sans secret | ✅ |
+| Extraire | ✅ identique octet pour octet au clair d'origine |
+| Rechiffrer | ✅ identique octet pour octet aux flux du client officiel |
+| Créer une archive | ✅ ouverte par le client officiel sans avertissement d'altération, et extraite par lui octet pour octet |
+| Plusieurs accès par mot de passe | ✅ lus ; `create` en écrit un, `add-user` en ajoute d'autres, `rm-user` en retire un |
+| Accès par certificat RSA | ❌ listé seulement ; le [format est identifié](/fr/format/access/#accès-par-certificat-rsa) |
+| Ajouter et retirer des fichiers dans une archive existante | ✅ sur les archives d'oxzed et du client officiel, qui ouvre le résultat sans avertissement d'altération |
+| Ajouter ou retirer un accès, changer un mot de passe | ✅ le client officiel ouvre le résultat sans avertissement d'altération, sous l'utilisateur ajouté et avec le nouveau mot de passe |
+| Créer ou retirer des répertoires, renouveler la clé d'archive | ❌ absent d'oxzed |
+
+Vérifié avec ZED! FREE 2025.1.14 et 2026.3.6 : chacun lit ce qu'oxzed
+crée, et oxzed lit ce que chacun écrit. Les commandes qui modifient une
+archive, et l'extraction par le client, sur 2026.3.6 seulement. Aucune autre
+version, et aucune édition payante, n'était disponible.
+
+La suite figure sur la [feuille de route](/fr/roadmap/) : accès par certificat
+RSA, montage d'un conteneur, interface graphique.
+
+{/* `href` is a component prop, not a Markdown link, so the base-links plugin
+    does not see it. Relative, like the hero actions above, for the same
+    reason: this page is the base root, so it resolves under any `base`. */}
+<LinkCard
+	title="Écarts avec la spécification de 2017"
+	description="Le résumé des constats : ce qui a changé, et comment cela a été établi."
+	href="format/divergences/"
+/>

@@ -2,17 +2,16 @@
 //!
 //! No padding is applied here: ZED! never uses any for content, and sizes that
 //! are not multiples of 16 are handled by `stream` or `cts`. The only
-//! exception is the archive key, encrypted in CBC with PKCS#7 padding, handled
-//! in `crate::extract`.
+//! exceptions are the archive key and the secondary key, wrapped in CBC with
+//! PKCS#7 padding, which `crate::extract` handles.
 
 use aes::cipher::{
     block_padding::NoPadding, BlockCipherDecrypt, BlockCipherEncrypt, BlockModeDecrypt,
     BlockModeEncrypt, KeyInit, KeyIvInit,
 };
 
+use crate::crypto::BLOCK;
 use crate::error::{Error, Result};
-
-pub const BLOCK: usize = 16;
 
 fn bad_key(len: usize) -> Error {
     Error::BadFieldSize {
@@ -34,6 +33,12 @@ macro_rules! by_key_size {
     };
 }
 
+/// AES-CBC decryption of whole blocks, without padding.
+///
+/// # Errors
+///
+/// [`Error::BadFieldSize`] for a key that is not 16, 24 or 32 bytes, or data
+/// that is not a whole number of blocks.
 pub fn cbc_decrypt(key: &[u8], iv: &[u8; BLOCK], data: &[u8]) -> Result<Vec<u8>> {
     fn run<C>(key: &[u8], iv: &[u8; BLOCK], data: &[u8]) -> Result<Vec<u8>>
     where
@@ -44,12 +49,17 @@ pub fn cbc_decrypt(key: &[u8], iv: &[u8; BLOCK], data: &[u8]) -> Result<Vec<u8>>
         let dec = <cbc::Decryptor<C> as KeyIvInit>::new_from_slices(key, iv)
             .map_err(|_| bad_key(key.len()))?;
         dec.decrypt_padded::<NoPadding>(&mut buf)
-            .map_err(|e| Error::MalformedTlv(format!("CBC decryption: {e}")))?;
+            .map_err(|e| Error::Damaged(format!("CBC decryption: {e}")))?;
         Ok(buf)
     }
     by_key_size!(key, run, iv, data)
 }
 
+/// AES-CBC encryption of whole blocks, without padding.
+///
+/// # Errors
+///
+/// As [`cbc_decrypt`].
 pub fn cbc_encrypt(key: &[u8], iv: &[u8; BLOCK], data: &[u8]) -> Result<Vec<u8>> {
     fn run<C>(key: &[u8], iv: &[u8; BLOCK], data: &[u8]) -> Result<Vec<u8>>
     where
@@ -61,12 +71,17 @@ pub fn cbc_encrypt(key: &[u8], iv: &[u8; BLOCK], data: &[u8]) -> Result<Vec<u8>>
             .map_err(|_| bad_key(key.len()))?;
         let n = buf.len();
         enc.encrypt_padded::<NoPadding>(&mut buf, n)
-            .map_err(|e| Error::MalformedTlv(format!("CBC encryption: {e}")))?;
+            .map_err(|e| Error::Damaged(format!("CBC encryption: {e}")))?;
         Ok(buf)
     }
     by_key_size!(key, run, iv, data)
 }
 
+/// AES encryption of a single block.
+///
+/// # Errors
+///
+/// [`Error::BadFieldSize`] for a key or a block of the wrong size.
 pub fn ecb_encrypt_block(key: &[u8], block: &[u8]) -> Result<[u8; BLOCK]> {
     fn run<C>(key: &[u8], b: &mut [u8; BLOCK]) -> Result<()>
     where
@@ -86,6 +101,11 @@ pub fn ecb_encrypt_block(key: &[u8], block: &[u8]) -> Result<[u8; BLOCK]> {
     Ok(b)
 }
 
+/// AES decryption of a single block.
+///
+/// # Errors
+///
+/// As [`ecb_encrypt_block`].
 pub fn ecb_decrypt_block(key: &[u8], block: &[u8]) -> Result<[u8; BLOCK]> {
     fn run<C>(key: &[u8], b: &mut [u8; BLOCK]) -> Result<()>
     where
