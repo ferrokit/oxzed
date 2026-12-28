@@ -349,10 +349,6 @@ oxzed ; l'utilisateur ajouté l'y ouvre aussi, et le nouveau mot de passe est
 celui qu'il accepte. Non vérifié sur 2025.1.14.
 :::
 
-L'édition gratuite du client refuse d'ajouter un troisième accès ou un 201e
-fichier. oxzed n'a pas cette limite, et ce client ouvre une archive à trois
-accès écrite par oxzed.
-
 ## Erreurs
 
 Chaque échec a son propre message, afin qu'un mot de passe erroné ne soit

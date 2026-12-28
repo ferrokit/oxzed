@@ -94,6 +94,6 @@ the real name is encrypted.
 
 ## Limits of the free edition
 
-The publisher describes ZED! FREE as a mere reader. Builds 2025.1.14 and
-2026.3.6 nevertheless create archives, with these restrictions: AES-128 only,
+The publisher presents ZED! FREE as a reader. Builds 2025.1.14 and
+2026.3.6 also create archives, with these restrictions: AES-128 only,
 at most 200 files, two access entries. See [ZED! FREE](/client/zed-free/).

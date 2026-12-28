@@ -73,9 +73,9 @@ Le paquet est propriétaire et n'est pas redistribué avec ce projet.
 
 ## Autres travaux publiés
 
-Le format a été étudié et implémenté par d'autres, indépendamment d'oxzed.
-Aucun code de leur part n'est utilisé ici ; ils sont cités parce que ce qu'ils
-publient et ce qu'oxzed implémente concordent.
+Le format a été étudié et implémenté par d'autres. Aucun code de leur part
+n'est utilisé ici ; ce qu'ils publient sur le format est cité partout où cette
+documentation s'y appuie.
 
 - **« Zed-Files : aux frontières du réel »**, Camille Mougey (ANSSI),
   [SSTIC 2024](https://www.sstic.org/media/SSTIC2024/SSTIC-actes/zed-files__aux_frontires_du_rel/SSTIC2024-Article-zed-files__aux_frontires_du_rel-mougey_GIwCgVf.pdf). Une étude de ZED! et de ZoneCentral par analyse

@@ -94,7 +94,7 @@ font du format, et non pour faciliter un accès non autorisé.
 
 ## Absence de certification
 
-La valeur de ZED! tient à ses tampons officiels : une évaluation Critères
+ZED! dispose de qualifications officielles : une évaluation Critères
 Communs EAL3+ et l'agrément pour les informations portant la mention
 *Diffusion Restreinte*, étendu à « Restreint UE » et « Restreint OTAN », comme
 le rappelle l'[article du SSTIC 2024](/fr/sources/#autres-travaux-publiés).

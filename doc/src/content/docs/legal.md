@@ -86,7 +86,7 @@ format, not to facilitate unauthorised access.
 
 ## No certification
 
-What ZED! is worth rests on its official stamps: a Common Criteria EAL3+
+ZED! holds official qualifications: a Common Criteria EAL3+
 evaluation and the approval for information marked *Diffusion Restreinte*,
 extended to EU Restricted and NATO Restricted, as the
 [SSTIC 2024 paper](/sources/#other-published-work) recalls. They cover Prim'X's

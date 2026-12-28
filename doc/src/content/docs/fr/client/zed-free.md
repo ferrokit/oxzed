@@ -29,8 +29,8 @@ D'après les messages affichés par le client lui-même :
 | **deux accès** par conteneur | "*Maximum access number reached*", à l'ajout d'un troisième dans 2026.3.6 |
 
 Ces limites portent sur ce que le client gratuit **écrit**, pas sur ce qu'il
-lit : il ouvre une archive AES-256, il liste et extrait une archive de
-250 fichiers créée par oxzed, et il ouvre une archive à trois accès, sous le troisième.
+lit : il ouvre une archive AES-256, et il liste et extrait une archive qui
+contient plus de fichiers ou plus d'accès qu'il n'en écrirait lui-même.
 
 Un accès est un mot de passe ou un certificat RSA. Le client refuse un
 certificat qui est sa propre autorité ("*Certificate is an Authority
@@ -38,7 +38,7 @@ Certificate*") ; un certificat émis par une autorité est accepté.
 
 :::note[Un lecteur qui écrit]
 L'éditeur présente ZED! FREE comme un lecteur, "to open received .ZED files".
-Les deux versions créent pourtant des conteneurs, dans les limites ci-dessus.
+Les deux versions créent aussi des conteneurs, dans les limites ci-dessus.
 Une archive produite par le client, ou par `oxzed create`, s'ouvre alors en
 **lecture-écriture** : dans 2026.3.6, l'ajout d'un fichier, l'ajout d'un
 utilisateur, la suppression et le renommage fonctionnent tous sur une archive

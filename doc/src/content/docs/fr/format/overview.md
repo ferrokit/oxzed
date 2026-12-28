@@ -99,7 +99,7 @@ Seul le vrai nom est chiffré.
 
 ## Limites de l'édition gratuite
 
-L'éditeur décrit ZED! FREE comme un simple lecteur. Les builds 2025.1.14 et
-2026.3.6 créent néanmoins des archives, avec ces restrictions : AES-128
+L'éditeur présente ZED! FREE comme un lecteur. Les builds 2025.1.14 et
+2026.3.6 créent aussi des archives, avec ces restrictions : AES-128
 uniquement, 200 fichiers au plus, deux accès. Voir
 [ZED! FREE](/fr/client/zed-free/).

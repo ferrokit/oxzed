@@ -5,8 +5,9 @@ description: The _seals property, the seal stream, and the digests that make the
 
 2025 archives carry a third OLEPS property, `_seals`, absent from the 2017
 specification, and an 8,192-byte `~zedCFSTG_PGI_SEAL_STREAM` stream. Together
-they let the client detect that an archive was modified by software other than
-itself, and, reproduced, they are what makes it accept one.
+they let the client detect that an archive was modified after it was sealed.
+They are keyed by a key the archive carries, which the password opens: whoever
+holds the password computes them like any other field of the format.
 
 Each file entry of the catalog also carries
 [two seals of its own](#a-pair-of-seals-per-file), which the client checks
@@ -93,7 +94,7 @@ the scheme is self-consistent rather than circular.
 
 :::note[The mask]
 Not zero, not `0xff`: `0xa5`. The same construction, mask included, is
-described independently by the [go-fde/zed](https://github.com/go-fde/zed)
+also described by the [go-fde/zed](https://github.com/go-fde/zed)
 project, see [Sources](/sources/#other-published-work).
 :::
 

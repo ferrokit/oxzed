@@ -70,9 +70,9 @@ The package is proprietary and is not redistributed with this project.
 
 ## Other published work
 
-The format has been studied and implemented by others, independently of
-oxzed. No code of theirs is used here; they are cited because what they
-publish and what oxzed implements agree.
+The format has been studied and implemented by others. No code of theirs is
+used here; what they publish about the format is cited wherever this
+documentation relies on it.
 
 - **"Zed-Files : aux frontières du réel"**, Camille Mougey (ANSSI),
   [SSTIC 2024](https://www.sstic.org/media/SSTIC2024/SSTIC-actes/zed-files__aux_frontires_du_rel/SSTIC2024-Article-zed-files__aux_frontires_du_rel-mougey_GIwCgVf.pdf), in French. A study of ZED! and ZoneCentral by static

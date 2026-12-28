@@ -335,10 +335,6 @@ user opens it there too, and the new password is the one it accepts. Not
 checked on 2025.1.14.
 :::
 
-The free edition of the client refuses to add a third access or a 201st
-file. oxzed has no such limit, and that client opens an archive with three
-accesses that oxzed wrote.
-
 ## Errors
 
 Each failure has its own message, so that a wrong password is never confused

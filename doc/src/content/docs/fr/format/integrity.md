@@ -5,8 +5,10 @@ description: "La propriété _seals, le flux de sceau et les condensés qui font
 
 Les archives de 2025 portent une troisième propriété OLEPS, `_seals`, absente de
 la spécification de 2017, et un flux `~zedCFSTG_PGI_SEAL_STREAM` de 8 192 octets.
-Ensemble, ils permettent au client de détecter qu'une archive a été modifiée par
-un autre logiciel que lui, et, reproduits, ce sont eux qui la lui font accepter.
+Ensemble, ils permettent au client de détecter qu'une archive a été modifiée
+après avoir été scellée. Leur clé est portée par l'archive et ouverte par le mot
+de passe : qui détient le mot de passe les calcule comme n'importe quel autre
+champ du format.
 
 Chaque entrée de fichier du catalogue porte aussi
 [deux sceaux qui lui sont propres](#une-paire-de-sceaux-par-fichier), que le
@@ -96,8 +98,8 @@ dans la zone masquée) : le schéma est donc cohérent avec lui-même plutôt qu
 circulaire.
 
 :::note[Le masque]
-Ni zéro, ni `0xff` : `0xa5`. La même construction, masque compris, est décrite
-indépendamment par le projet [go-fde/zed](https://github.com/go-fde/zed), voir
+Ni zéro, ni `0xff` : `0xa5`. La même construction, masque compris, est aussi
+décrite par le projet [go-fde/zed](https://github.com/go-fde/zed), voir
 [Sources](/fr/sources/#autres-travaux-publiés).
 :::
 

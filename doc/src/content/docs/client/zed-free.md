@@ -28,8 +28,8 @@ According to the messages displayed by the client itself:
 | **two access entries** per container | "*Maximum access number reached*", on adding a third in 2026.3.6 |
 
 These limit what the free client **writes**, not what it reads: it opens an
-AES-256 archive, it lists and extracts an archive of 250 files created by
-oxzed, and it opens an archive with three accesses, under the third.
+AES-256 archive, and it lists and extracts an archive holding more files or
+more accesses than it would write itself.
 
 An access entry is a password or an RSA certificate. The client refuses a
 certificate that is its own authority ("*Certificate is an Authority
@@ -37,7 +37,7 @@ Certificate*"); one issued by an authority is accepted.
 
 :::note[A reader that writes]
 The publisher presents ZED! FREE as a reader, "to open received .ZED files".
-Both builds nevertheless create containers, within the limits above. An
+Both builds also create containers, within the limits above. An
 archive the client produced, or one `oxzed create` produced, then opens
 **read-write**: in 2026.3.6, adding a file, adding a user, deleting and renaming
 all work on an oxzed archive, and oxzed reads the result back.

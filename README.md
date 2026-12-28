@@ -114,7 +114,7 @@ and **ZED! FREE 2026.3.6**; no older version and no paid edition was tested.
 [The level of evidence for each result](https://aydev-fr.github.io/oxzed/client/method/#level-of-evidence-for-each-result) gives the detail and
 its limits. Keep another copy of anything that matters.
 
-**Trust.** What ZED! is worth rests on its official stamps: a Common Criteria
+**Trust.** ZED! holds official qualifications: a Common Criteria
 EAL3+ evaluation and the approval for information marked *Diffusion
 Restreinte*, extended to EU Restricted and NATO Restricted. They cover
 Prim'X's software, not the file format. **None of them covers oxzed or the
