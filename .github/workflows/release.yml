@@ -1,0 +1,401 @@
+name: Release
+
+# A tag `v1.2.3` publishes that version: archives of the binary for five
+# platforms on the GitHub release, two images on ghcr.io, the crate on
+# crates.io. Every archive and every image carries two signed attestations,
+# its build provenance and its bill of materials (SBOM).
+#
+# A pull request that touches this file or the Dockerfile runs the same
+# builds and publishes nothing.
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - Dockerfile
+      - .dockerignore
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  IMAGE: ghcr.io/aydev-fr/oxzed
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          publish=false
+          if [ "$REF_TYPE" = tag ]; then
+            if [ "$REF_NAME" != "v$version" ]; then
+              echo "::error::the tag $REF_NAME does not match version $version of Cargo.toml"
+              exit 1
+            fi
+            if ! grep -q "^## $version " CHANGELOG.md; then
+              echo "::error::CHANGELOG.md has no section for $version"
+              exit 1
+            fi
+            publish=true
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Binary (${{ matrix.target }})
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux binaries are static (musl): they run on any distribution
+          # and in an empty image.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            test: true
+          # Cross-linked with the linker rustc ships: oxzed has no C
+          # dependency, so no cross toolchain is needed.
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            linker: rust-lld
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            test: true
+          - target: x86_64-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            test: true
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: ${{ matrix.linker }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET"
+      - run: rustup default stable
+
+      # cargo-auditable writes the list of dependencies into the binary:
+      # the SBOM is read from what was really linked, not from Cargo.lock.
+      - run: cargo install --locked cargo-auditable
+
+      - if: matrix.test
+        run: cargo test --release --locked --target "$TARGET"
+
+      - run: cargo auditable build --release --locked --target "$TARGET"
+
+      - name: Archive
+        run: |
+          name="oxzed-$VERSION-$TARGET"
+          mkdir "$name"
+          cp README.md LICENSE CHANGELOG.md "$name/"
+          if [ "$RUNNER_OS" = Windows ]; then
+            cp "target/$TARGET/release/oxzed.exe" "$name/"
+            7z a -bso0 "$name.zip" "$name"
+          else
+            cp "target/$TARGET/release/oxzed" "$name/"
+            tar -czf "$name.tar.gz" "$name"
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archive-${{ matrix.target }}
+          path: |
+            oxzed-*.tar.gz
+            oxzed-*.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  sbom:
+    name: SBOM (${{ matrix.target }})
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - x86_64-unknown-linux-musl
+          - aarch64-unknown-linux-musl
+          - aarch64-apple-darwin
+          - x86_64-apple-darwin
+          - x86_64-pc-windows-msvc
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archive-${{ matrix.target }}
+
+      - id: syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+
+      - name: Bill of materials of the binary
+        id: sbom
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          name="oxzed-$VERSION-$TARGET"
+          if [ -f "$name.zip" ]; then
+            archive="$name.zip"
+            unzip -q "$archive"
+            binary="$name/oxzed.exe"
+          else
+            archive="$name.tar.gz"
+            tar -xzf "$archive"
+            binary="$name/oxzed"
+          fi
+          "$SYFT" scan "file:$binary" \
+            --source-name oxzed --source-version "$VERSION" \
+            -o "cyclonedx-json=$name.cdx.json"
+          # An SBOM without the dependencies would be signed all the same.
+          count=$(jq '[.components[] | select(.type == "library")] | length' "$name.cdx.json")
+          echo "$count libraries listed"
+          [ "$count" -ge 10 ]
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "sbom=$name.cdx.json" >> "$GITHUB_OUTPUT"
+
+      - name: Sign the build provenance
+        if: needs.plan.outputs.publish == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.sbom.outputs.archive }}
+
+      - name: Sign the SBOM
+        if: needs.plan.outputs.publish == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.sbom.outputs.archive }}
+          sbom-path: ${{ steps.sbom.outputs.sbom }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.target }}
+          path: ${{ steps.sbom.outputs.sbom }}
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    name: Image (${{ matrix.flavor }})
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # ghcr.io/aydev-fr/oxzed:1.2.3, :1.2, :1, :latest
+          - flavor: scratch
+            suffix: ''
+            floating: latest
+          # ghcr.io/aydev-fr/oxzed:1.2.3-alpine, :1.2-alpine, :1-alpine, :alpine
+          - flavor: alpine
+            suffix: -alpine
+            floating: alpine
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      PUBLISH: ${{ needs.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: archive-*-linux-musl
+          merge-multiple: true
+
+      - name: The binaries of the release archives
+        run: |
+          mkdir -p dist/amd64 dist/arm64
+          tar -xzf "oxzed-$VERSION-x86_64-unknown-linux-musl.tar.gz" -O "oxzed-$VERSION-x86_64-unknown-linux-musl/oxzed" > dist/amd64/oxzed
+          tar -xzf "oxzed-$VERSION-aarch64-unknown-linux-musl.tar.gz" -O "oxzed-$VERSION-aarch64-unknown-linux-musl/oxzed" > dist/arm64/oxzed
+          file dist/*/oxzed
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Try the image before publishing it
+        env:
+          FLAVOR: ${{ matrix.flavor }}
+        run: |
+          docker buildx build --load --target "$FLAVOR" -t "oxzed:$FLAVOR" .
+          mkdir work && echo "hello" > work/a.txt
+          run() { docker run --rm -i --user "$(id -u):$(id -g)" -v "$PWD/work:/work" "$@"; }
+          if [ "$FLAVOR" = alpine ]; then
+            # What a GitLab CI job does: a script sent to the image's shell.
+            run oxzed:alpine sh -c 'oxzed --version && printf "pw\npw\n" | oxzed create -o a.zed --password-stdin a.txt && oxzed list a.zed'
+          else
+            run oxzed:scratch --version
+            printf 'pw\npw\n' | run oxzed:scratch create -o a.zed --password-stdin a.txt
+            run oxzed:scratch list a.zed
+          fi
+          test -s work/a.zed
+
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+            suffix=${{ matrix.suffix }}
+          # A pre-release (1.2.3-rc.1) gets its own tag and moves no other.
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=${{ matrix.floating }},suffix=,enable=${{ !contains(github.ref_name, '-') }}
+          labels: |
+            org.opencontainers.image.title=oxzed
+            org.opencontainers.image.description=Read and write .zed encrypted archives (Prim'X ZED!)
+            org.opencontainers.image.licenses=MIT
+
+      - if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The attestations are the signed ones made below: BuildKit's own,
+      # unsigned, are left out.
+      - id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.flavor }}
+          platforms: linux/amd64,linux/arm64
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+          sbom: false
+
+      - id: syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+
+      - name: Bill of materials of the image
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+          FLAVOR: ${{ matrix.flavor }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            source="registry:$IMAGE@$DIGEST"
+          else
+            source="docker:oxzed:$FLAVOR"
+          fi
+          "$SYFT" scan "$source" -o "cyclonedx-json=image.cdx.json"
+          count=$(jq '[.components[] | select(.type == "library")] | length' image.cdx.json)
+          echo "$count libraries listed"
+          [ "$count" -ge 10 ]
+
+      - name: Sign the build provenance
+        if: env.PUBLISH == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+      - name: Sign the SBOM
+        if: env.PUBLISH == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          sbom-path: image.cdx.json
+          push-to-registry: true
+
+  release:
+    name: GitHub release
+    needs: [plan, sbom, image]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd assets && sha256sum oxzed-* > SHA256SUMS && cat SHA256SUMS)
+          # The section of this version in the changelog is the release note.
+          awk -v v="$VERSION" '/^## /{on = ($2 == v); next} on' CHANGELOG.md > notes.md
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" assets/* --verify-tag \
+            --title "oxzed $VERSION" --notes-file notes.md "${prerelease[@]}"
+
+  crate:
+    name: crates.io
+    # Last, because it cannot be undone: a version published on crates.io
+    # can be yanked, never replaced.
+    needs: [plan, release]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      # Optional. Without this secret the job uses crates.io Trusted
+      # Publishing, which the crate's settings must allow for this workflow.
+      SECRET_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - id: state
+        run: |
+          # Published by hand already (the first version has to be, for
+          # Trusted Publishing to be configured): nothing to do.
+          code=$(curl -s -o /dev/null -w '%{http_code}' -A 'oxzed-release-workflow' "https://crates.io/api/v1/crates/oxzed/$VERSION")
+          echo "crates.io answers $code for oxzed $VERSION"
+          echo "published=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - id: auth
+        if: steps.state.outputs.published == 'false' && env.SECRET_TOKEN == ''
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - if: steps.state.outputs.published == 'false'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token || secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked

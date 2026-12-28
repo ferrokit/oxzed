@@ -1,0 +1,3 @@
+# The images are made of binaries already built: see Dockerfile.
+*
+!dist/
