@@ -27,19 +27,32 @@ format de fichier et le logiciel avec lesquels ce projet interopère.
 
 ## Comment les informations ont été obtenues
 
-La documentation repose sur ces sources :
+La documentation s'appuie sur :
 
 1. la **spécification publiquement disponible** du format, rédigée par Sylvain
    Beucler en 2017 ;
 2. l'**extracteur de référence** `zedie.py` de Loïc Dachary, publié sous
    GPL ;
-3. l'**observation en boîte noire** du comportement du client gratuit en
-   utilisation normale : l'installer et l'exécuter, lui soumettre des archives,
-   et lire les messages qu'il affiche, à l'écran ou par l'interface
+3. l'**observation** du comportement du client gratuit : l'installer et
+   l'exécuter, lui soumettre des archives, comparer celles qu'il produit, et
+   lire les messages qu'il affiche, à l'écran ou par l'interface
    d'accessibilité standard du bureau ;
+4. ce que demande l'installation du paquet : la liste de ses fichiers et ses
+   dépendances déclarées, dont le [bac à sable](/fr/client/sandbox/) a besoin
+   pour exécuter le client.
+
+Le but est d'un bout à l'autre l'interopérabilité : écrire un conteneur que le
+client officiel traite comme l'un des siens, et lire ceux qu'il écrit. Le
+travail a été mené sur un client distribué gratuitement, avec des archives
+dont nous détenons le mot de passe.
+
+Le format a été décrit publiquement avant et depuis : par un article présenté
+au SSTIC 2024, et par d'autres implémentations indépendantes. Ce qu'oxzed
+implémente des sceaux d'intégrité concorde avec eux, voir
+[Sources](/fr/sources/#autres-travaux-publiés).
 
 Voir [Méthode de validation](/fr/client/method/) pour la façon dont chaque
-résultat a été établi.
+résultat est vérifié.
 
 À titre de contexte uniquement : dans l'Union européenne, la directive
 2009/24/CE concernant la protection juridique des programmes d'ordinateur

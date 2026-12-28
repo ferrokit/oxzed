@@ -1,5 +1,10 @@
 //! Password key derivation: PKCS#12 (RFC 7292 appendix B), and PBKDF2.
 //!
+//! The PKCS#12 method is **not** PKCS#5/PBKDF2: it is incompatible and does
+//! not use HMAC. The format specification stresses this point. The 2026
+//! client moved to PBKDF2, [`pbkdf2_hmac_sha512`]; [`password_keys`] hides
+//! the difference from the callers.
+//!
 //! Three values are derived from the same password, with different
 //! identifiers: the key (ID 1), the IV (ID 2) and the password verifier
 //! (ID 3).

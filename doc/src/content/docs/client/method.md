@@ -35,7 +35,7 @@ Test archives contain files chosen at the format's **boundaries**:
 Each witness file is kept with its SHA-256 digest: the test passes if extraction
 returns exactly the same bytes.
 
-## Techniques
+## Seven techniques
 
 ### Byte-for-byte differential
 
@@ -85,6 +85,9 @@ whose positive results need no further confirmation. Its negative results are
 weaker: they say a value is outside the space explored, nothing more, so the
 tool documents that space.
 
+This is what settled the [seal derivation](/format/integrity/). It needs only
+archives the client produced.
+
 ### Going all the way through the interface
 
 Opening an archive is not using it. The criterion had been "the client
@@ -105,6 +108,17 @@ Have the client produce two archives that differ by a single parameter. Whatever
 does not vary between them is a **constant**. An archive with three files and an
 archive with one file thus revealed that several values taken for counters are
 not.
+
+## Isolate one variable at a time
+
+:::danger[The costliest lesson]
+Twice, a conclusion was drawn from a test where two defects coexisted, and
+the effect of one was attributed to the other. A third time, an archive was
+declared "open" when only the password dialog had been seen.
+
+Each time, the correction came from redoing the test with **a single variable**
+and going **all the way** through opening.
+:::
 
 ## Level of evidence for each result
 

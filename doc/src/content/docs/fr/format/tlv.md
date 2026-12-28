@@ -144,6 +144,13 @@ La clé que ce bloc enveloppe est ce qui [scelle l'archive](/fr/format/integrity
 c'est son seul usage identifié, et c'est pourquoi retirer le bloc rend l'archive
 impossible à ouvrir.
 
+`00e30300` reste opaque, et cela n'a pas d'importance : il se trouve dans le
+`_ctlfile`, que couvre la paire de sceaux `80120500`/`80130500`, si bien que le
+client n'a aucun contrôle distinct sur lui. oxzed y écrit des octets aléatoires
+et le client accepte l'archive. Une analyse antérieure avait conclu le
+contraire, à partir d'une archive modifiée sans recalcul des sceaux :
+l'avertissement venait du sceau, pas du champ.
+
 Voir [la clé secondaire](/fr/format/access/#la-clé-secondaire).
 
 ### `001d0600`, constantes

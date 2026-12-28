@@ -35,7 +35,7 @@ Les archives de test contiennent des fichiers choisis aux **limites** du format 
 Chaque fichier témoin est conservé avec son condensé SHA-256 : le test réussit
 si l'extraction restitue exactement les mêmes octets.
 
-## Techniques
+## Sept techniques
 
 ### Différentiel octet pour octet
 
@@ -87,6 +87,9 @@ confirmation. Ses résultats négatifs sont plus faibles : ils disent qu'une
 valeur est hors de l'espace exploré, rien de plus, et l'outil documente donc cet
 espace.
 
+C'est ce qui a tranché la [dérivation des sceaux](/fr/format/integrity/). Elle ne
+demande que des archives que le client a produites.
+
 ### Aller jusqu'au bout par l'interface
 
 Ouvrir une archive n'est pas l'utiliser. Le critère avait été « le client
@@ -107,6 +110,18 @@ Faire produire au client deux archives qui diffèrent par un seul paramètre. To
 ce qui ne varie pas entre elles est une **constante**. Une archive de trois
 fichiers et une archive d'un fichier ont ainsi révélé que plusieurs valeurs
 prises pour des compteurs n'en sont pas.
+
+## Isoler une variable à la fois
+
+:::danger[La leçon la plus coûteuse]
+Par deux fois, une conclusion a été tirée d'un test où deux défauts
+coexistaient, et l'effet de l'un a été attribué à l'autre. Une troisième fois,
+une archive a été déclarée « ouverte » alors que seule la boîte de dialogue du
+mot de passe avait été vue.
+
+À chaque fois, la correction est venue en refaisant le test avec **une seule
+variable** et en allant **jusqu'au bout** de l'ouverture.
+:::
 
 ## Niveau de preuve de chaque résultat
 

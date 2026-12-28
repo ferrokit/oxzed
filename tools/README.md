@@ -14,6 +14,11 @@ publisher distributes works, and the container's distribution follows it:
 | `sandbox/ZEDFREE-<version>.Ubuntu22.04.amd64.deb` | `ubuntu:22.04`, installed with `dpkg` |
 | `sandbox/ZEDFREE-<version>.RockyLinux9.amd64.rpm` | `rockylinux:9`, installed with `dnf` |
 
+With several packages in `sandbox/`, name one: `PKG=<file> tools/sandbox-setup.sh`.
+The script refuses to guess, because the client version is what every
+observation is attached to. The format was first established on **2025.1.14**,
+then on **2026.3.6**.
+
 A container engine. The scripts take `podman` or `docker`, using `docker` only
 when its daemon answers; `ENGINE=podman` forces the choice.
 
@@ -59,6 +64,13 @@ podman cp out.zed zedrecon:/work/oracle/out.zed
 tools/zed-open.sh /work/oracle/out.zed 'password'
 ```
 
+The script starts the client on that archive, enters the password, waits for the
+alteration warning and the catalog parsing that follows it, and prints the
+verdict (accepted silently, alteration warning, or refused) with the dialogs
+it based that on. Doing this by hand led twice to a wrong conclusion: the
+password dialog alone says nothing, and the
+script always goes all the way through.
+
 ## Creating an archive in the client
 
 ```sh
@@ -77,6 +89,15 @@ version lays it out differently.
 
 This is how the reference archives of `tests/client_2026.rs` were made, and
 what showed that 2026.3.6 derives keys with PBKDF2.
+
+## Mutating an archive
+
+`research/reseal.rs` patches bytes of an
+archive and recomputes the `_catalog` pair and the root digest, so that the
+client's reaction is about the patched field and not about seals gone stale.
+
+`zed_drive.py states` reports which widgets are still sensitive, of limited
+use in practice, since the client's toolbar is hand-drawn and not exposed.
 
 ## Driving it
 

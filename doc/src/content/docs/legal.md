@@ -26,18 +26,30 @@ software this project interoperates with.
 
 ## How the information was obtained
 
-The documentation rests on these sources:
+The documentation draws on:
 
 1. the **publicly available specification** of the format written by Sylvain
    Beucler in 2017;
 2. the **reference extractor** `zedie.py` by Loïc Dachary, published under the
    GPL;
-3. **black-box observation** of the free client's behaviour during normal use:
-   installing and running it, feeding it archives, and reading the messages it
-   displays, on screen, or through the desktop's standard accessibility
-   interface;
+3. **observation** of the free client's behaviour: installing and running it,
+   feeding it archives, comparing the archives it produces, and reading the
+   messages it displays, on screen or through the desktop's standard
+   accessibility interface;
+4. what installing the package requires: its file list and its declared
+   dependencies, which the [sandbox](/client/sandbox/) needs to run the
+   client.
 
-See [Validation method](/client/method/) for how each finding was established.
+The purpose throughout is interoperability: writing a container the official
+client treats as its own, and reading the ones it writes. The work was done on
+a freely distributed client, with archives whose password we hold.
+
+The format has been described in public before and since: by a paper
+presented at SSTIC 2024, and by other independent implementations. What oxzed
+implements of the integrity seals agrees with them, see
+[Sources](/sources/#other-published-work).
+
+See [Validation method](/client/method/) for how each finding is checked.
 
 For context only: in the European Union, Directive 2009/24/EC on the legal
 protection of computer programs provides, in article 5(3), that a person having

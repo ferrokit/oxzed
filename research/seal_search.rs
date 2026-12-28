@@ -1045,7 +1045,7 @@ fn main() -> Result<(), Err> {
              - a secret absent from the archive, i.e. embedded in the client, which\n\
                the `_seals` result makes less likely, the format having kept its key\n\
                material inside the archive there;\n\
-             - a value that is not a digest at all: they\n\
+             - a value that is not a digest at all: the observations show they\n\
                differ between two archives holding the same file, which a per-archive\n\
                key explains, but so would a random identifier. Randomising them only\n\
                triggers the alteration warning, which is consistent with both."

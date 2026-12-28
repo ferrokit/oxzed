@@ -17,6 +17,13 @@
 //! with no derivation.
 //!
 //! It also settles two observations that had stayed unexplained:
+//!
+//! - why the `801c0600` block is **required**: it carries the only key the
+//!   seals use, which is why removing it makes the archive unopenable;
+//! - why a `_seals` property **copied verbatim** into a rebuilt archive still
+//!   triggers the alteration warning. Rebuilding re-obfuscates the `_ctlfile`
+//!   with a fresh IV, so its SHA-256 changes and the copied digests are stale.
+//!   No "structural element" is involved, contrary to an earlier supposition.
 
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
@@ -371,6 +378,9 @@ pub fn build_stream(root: &[u8], created_at_filetime: [u8; 8]) -> Vec<u8> {
 
 /// Byte the client writes over the seal stream's payload before hashing the
 /// container, so that the digest does not cover itself.
+///
+/// Not zero, not `0xff`: `0xa5`, over the 148 bytes of the payload. With it,
+/// `tests/seals.rs` reproduces the root digest of the client's archives.
 pub const MASK: u8 = 0xa5;
 
 /// Size of the payload the mask covers: the 8-byte header plus 140 bytes of
