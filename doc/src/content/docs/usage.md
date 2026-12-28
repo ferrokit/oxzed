@@ -14,28 +14,12 @@ case-sensitive, visible to anyone who holds the file.
 
 ## Installation
 
-oxzed is built from source with Cargo. It needs Rust 1.98 or later,
-installed with [rustup](https://rustup.rs). Building needs a C linker (`gcc` or `clang`) and, for `--git`,
-`git`. Once built, oxzed has no system dependency and needs no network access.
-It is developed and tested on Linux only; no binary is published and other
-platforms are untested.
+oxzed comes as a pre-built binary for Linux, macOS and Windows, as a crate
+built with `cargo install oxzed --locked`, and as a container image:
+[Installation](/install/) has each of them. Once installed, oxzed has no
+system dependency and needs no network access.
 
-```sh
-cargo install --git https://github.com/AYDEV-FR/oxzed --locked
-```
-
-or, from a clone of the repository:
-
-```sh
-cargo install --path . --locked     # installs `oxzed` into ~/.cargo/bin
-oxzed --version
-```
-
-`--locked` uses the exact dependency versions recorded in `Cargo.lock`. The
-same command with `--force` updates an installed oxzed; `cargo uninstall
-oxzed` removes it.
-
-To build without installing:
+To build from a clone of the repository without installing:
 
 ```sh
 cargo build --release               # binary: target/release/oxzed

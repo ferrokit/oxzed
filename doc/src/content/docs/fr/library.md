@@ -20,7 +20,7 @@ La crate n'est pas publiée sur crates.io ; dépendez du dépôt :
 
 ```toml
 [dependencies]
-oxzed = { git = "https://github.com/AYDEV-FR/oxzed", default-features = false }
+oxzed = { version = "1", default-features = false }
 ```
 
 `default-features = false` écarte la fonctionnalité `cli`, dont seul l'outil

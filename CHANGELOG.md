@@ -34,6 +34,19 @@ The first release.
 - The `cli` feature, on by default, builds the tool; the library alone needs
   none of its dependencies.
 
+### Distribution
+
+- The crate is on crates.io: `cargo install oxzed` for the tool,
+  `oxzed = "1"` for the library.
+- Pre-built binaries for Linux (x86-64 and ARM 64, statically linked), macOS
+  (Apple silicon and Intel) and Windows.
+- Two container images on ghcr.io, for x86-64 and ARM 64:
+  `ghcr.io/aydev-fr/oxzed`, the binary alone, and the `-alpine` tags, with a
+  shell for CI jobs.
+- Every archive and every image has a signed build provenance and a signed
+  SBOM, checked with `gh attestation verify`.
+- The test suite runs on Linux, macOS and Windows.
+
 ### Compatibility
 
 - Checked against ZED! FREE 2025.1.14 and 2026.3.6. The commands that modify

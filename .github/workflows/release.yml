@@ -7,6 +7,14 @@ name: Release
 #
 # A pull request that touches this file or the Dockerfile runs the same
 # builds and publishes nothing.
+#
+# What the repository must have for a tag to succeed:
+# - public visibility, or a plan with artifact attestations for private
+#   repositories: the signing steps fail otherwise;
+# - for crates.io, either the secret CARGO_REGISTRY_TOKEN, or Trusted
+#   Publishing configured on crates.io for this workflow. Trusted Publishing
+#   needs the crate to exist: the first version is published with a token,
+#   by this workflow or by hand (the job then sees it and does nothing).
 
 on:
   push:
@@ -92,6 +100,8 @@ jobs:
       TARGET: ${{ matrix.target }}
       VERSION: ${{ needs.plan.outputs.version }}
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: ${{ matrix.linker }}
+      # Symbols are stripped; the dependency list cargo-auditable writes stays.
+      CARGO_PROFILE_RELEASE_STRIP: symbols
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -257,6 +267,9 @@ jobs:
             run oxzed:scratch --version
             printf 'pw\npw\n' | run oxzed:scratch create -o a.zed --password-stdin a.txt
             run oxzed:scratch list a.zed
+            # The password asked on a terminal, as `docker run -it` gives one.
+            printf 'pw\n' | script -qec "docker run --rm -it --user $(id -u):$(id -g) -v $PWD/work:/work oxzed:scratch list a.zed --with-names" /dev/null | tee names.txt
+            grep -q 'a.txt' names.txt
           fi
           test -s work/a.zed
 

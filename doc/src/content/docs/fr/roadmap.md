@@ -79,6 +79,5 @@ soit pas une surprise :
 | Répertoires | lus et extraits ; ni créés, ni supprimés |
 | Renouvellement de la clé d'archive | non réalisé : après `rm-user` ou `passwd`, une copie plus ancienne de l'archive s'ouvre toujours avec l'ancien secret |
 | Archives plus grandes que la mémoire | tout est conservé en mémoire : environ quatre fois la taille de ce qui est écrit |
-| Autres plateformes | développé et testé sous Linux uniquement |
+| Autres plateformes | les tests tournent sous Linux, macOS et Windows ; la comparaison avec le client officiel n'a été faite que sous Linux |
 | Autres versions du client | vérifié avec ZED! FREE 2025.1.14 et 2026.3.6 ; aucune version plus ancienne ni aucune édition payante n'était disponible |
-| crates.io, binaires précompilés | ni l'un ni l'autre n'est publié |
