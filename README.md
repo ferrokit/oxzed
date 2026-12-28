@@ -17,7 +17,7 @@ Documentation, in English and in French: **<https://aydev-fr.github.io/oxzed/>**
 ## Quickstart
 
 ```sh
-cargo install --git https://github.com/AYDEV-FR/oxzed --locked
+cargo install oxzed --locked
 
 oxzed create -o secret.zed -l alice report.pdf   # asks for alice's password, twice
 oxzed list secret.zed --with-names               # accounts and file names
@@ -41,20 +41,26 @@ message means. `oxzed <command> --help` describes the options too.
 
 ## Installation
 
-oxzed is built from source with Cargo. It needs Rust 1.98 or later
-([rustup.rs](https://rustup.rs)), a C linker (`gcc` or `clang`) and, for
-`--git`, `git`. Once built it has no system dependency and needs no network
-access. It is developed and tested on Linux only; no binary is published and
-other platforms are untested.
+| | |
+|---|---|
+| A pre-built binary | Linux (x86-64, ARM 64, static), macOS (Apple silicon, Intel) and Windows, on the [releases page](https://github.com/AYDEV-FR/oxzed/releases) |
+| With Cargo | `cargo install oxzed --locked` (Rust 1.98 or later and a C linker) |
+| A container image | `ghcr.io/aydev-fr/oxzed`, the binary alone, and `ghcr.io/aydev-fr/oxzed:alpine`, with a shell for CI jobs |
+| From source | `cargo install --path . --locked` in a clone |
 
 ```sh
-cargo install --git https://github.com/AYDEV-FR/oxzed --locked   # the latest state of main
-cargo install --path . --locked                                  # from a clone
-oxzed --version
+docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" \
+    ghcr.io/aydev-fr/oxzed:1 list secret.zed
 ```
 
-`--locked` uses the exact dependency versions recorded in `Cargo.lock`. Add
-`--force` to update an installed copy, and `cargo uninstall oxzed` removes it.
+Once installed, oxzed has no system dependency and needs no network access.
+The test suite runs on Linux, macOS and Windows before each release; the
+comparison with the official client was made on Linux.
+
+Every archive and every image comes with a signed build provenance and a
+signed SBOM, which `gh attestation verify` checks. The
+[installation page](https://aydev-fr.github.io/oxzed/install/) has the
+details, and a GitLab CI example.
 
 ## The library
 
@@ -64,7 +70,7 @@ out:
 
 ```toml
 [dependencies]
-oxzed = { git = "https://github.com/AYDEV-FR/oxzed", default-features = false }
+oxzed = { version = "1", default-features = false }
 ```
 
 ```rust
@@ -211,14 +217,18 @@ The same four run on every pull request
 | `tools/` | scripts driving the official client in a sandbox |
 | `references/` | the 2017 specification |
 | `doc/` | the documentation site ([Starlight](https://starlight.astro.build)) |
+| `Dockerfile` | the two container images |
 
 ```sh
 cd doc && npm install && npm run dev      # http://localhost:4321/oxzed/
 ```
 
 Every push to `main` rebuilds and redeploys the site through
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml). Changes are
-listed in [`CHANGELOG.md`](CHANGELOG.md).
+[`.github/workflows/pages.yml`](.github/workflows/pages.yml). A tag `vX.Y.Z`
+publishes that version through
+[`.github/workflows/release.yml`](.github/workflows/release.yml): the binaries
+on the GitHub release, the images on ghcr.io, the crate on crates.io. Changes
+are listed in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Legal notice
 

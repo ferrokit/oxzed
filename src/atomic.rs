@@ -54,8 +54,12 @@ pub(crate) fn write(
             std::fs::set_permissions(&tmp, before.permissions())?;
         }
         // On disk before it takes the name: a crash must not leave an empty
-        // file where the original was.
-        std::fs::File::open(&tmp)?.sync_all()?;
+        // file where the original was. Opened for writing: Windows refuses
+        // to flush a file opened for reading.
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&tmp)?
+            .sync_all()?;
         match existing {
             Existing::Replace => std::fs::rename(&tmp, &target)?,
             Existing::Refuse => link_new(&tmp, &target)?,

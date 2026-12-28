@@ -1,6 +1,6 @@
 ---
 title: Démarrage rapide
-description: "Installer oxzed avec Cargo, chiffrer un fichier dans un conteneur .zed, ajouter un compte et un fichier, puis le déchiffrer."
+description: "Installer oxzed, chiffrer un fichier dans un conteneur .zed, ajouter un compte et un fichier, puis le déchiffrer."
 ---
 
 De rien à un conteneur chiffré que le client officiel ZED! ouvre, en quelques
@@ -15,34 +15,29 @@ disent *archive* pour le conteneur et *access* pour le compte.
 
 ## 1. Installer
 
-oxzed se compile depuis les sources avec Cargo, l'outil de construction de
-Rust. Il vous faut :
-
-- Rust 1.98 ou plus récent, installé avec [rustup](https://rustup.rs). Le
-  paquet Rust d'une distribution est souvent plus ancien.
-- un éditeur de liens C (`gcc` ou `clang` ; sous Debian ou Ubuntu, le paquet
-  `build-essential`), et `git`.
+Téléchargez l'archive de votre plateforme depuis la
+[page des versions](https://github.com/AYDEV-FR/oxzed/releases), décompressez-la
+et placez le binaire `oxzed` dans un répertoire de votre `PATH` :
 
 ```sh
-cargo install --git https://github.com/AYDEV-FR/oxzed --locked
+tar -xzf oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz
+install -m 755 oxzed-1.0.0-x86_64-unknown-linux-musl/oxzed ~/.local/bin/
 ```
 
-Ou, depuis un clone du dépôt :
+Ou, avec Rust 1.98 ou plus récent installé, laissez Cargo le compiler :
 
 ```sh
-cargo install --path . --locked
+cargo install oxzed --locked
 ```
 
-La compilation prend une minute ou deux. Elle place la commande `oxzed` dans
-`~/.cargo/bin`, que rustup ajoute à votre `PATH` : ouvrez un nouveau terminal
-si la commande est introuvable. Vérifiez-la :
+Vérifiez-le :
 
 ```sh
 oxzed --version
 ```
 
-La même commande `cargo install` avec `--force` met oxzed à jour, et
-`cargo uninstall oxzed` le désinstalle.
+[Installation](/fr/install/) donne les autres plateformes, les images de
+conteneur, et la façon de vérifier ce que vous avez téléchargé.
 
 ## 2. Chiffrer
 

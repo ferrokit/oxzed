@@ -38,6 +38,7 @@ export default defineConfig({
 			},
 			sidebar: [
 				{ label: 'Quickstart', translations: { fr: "Démarrage rapide" }, slug: 'quickstart' },
+				{ label: 'Installation', slug: 'install' },
 				{ label: 'Usage', translations: { fr: "Utilisation" }, slug: 'usage' },
 				{ label: 'The library', translations: { fr: "La bibliothèque" }, slug: 'library' },
 				{

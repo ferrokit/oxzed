@@ -13,7 +13,7 @@ keywords = ["zed", "primx", "archive", "encryption", "interoperability"]
 categories = ["command-line-utilities", "cryptography", "parser-implementations"]
 # The documentation site, the client sandbox scripts and the research
 # notebook are not part of the crate.
-exclude = ["/doc", "/tools", "/references", "/sandbox", "/.github"]
+exclude = ["/doc", "/tools", "/references", "/sandbox", "/.github", "/Dockerfile", "/.dockerignore"]
 
 [lib]
 name = "oxzed"

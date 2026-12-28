@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Install oxzed with Cargo, encrypt a file into a .zed container, add an account and a file, and decrypt it again.
+description: Install oxzed, encrypt a file into a .zed container, add an account and a file, and decrypt it again.
 ---
 
 From nothing to an encrypted container the official ZED! client opens, in a
@@ -14,33 +14,29 @@ and *access* for the account.
 
 ## 1. Install
 
-oxzed is built from source with Cargo, the Rust build tool. You need:
-
-- Rust 1.98 or later, installed with [rustup](https://rustup.rs). A
-  distribution's own Rust package is often older.
-- a C linker (`gcc` or `clang`; on Debian or Ubuntu, the `build-essential`
-  package), and `git`.
+Download the archive for your platform from the
+[releases page](https://github.com/AYDEV-FR/oxzed/releases), unpack it and
+put the `oxzed` binary in a directory of your `PATH`:
 
 ```sh
-cargo install --git https://github.com/AYDEV-FR/oxzed --locked
+tar -xzf oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz
+install -m 755 oxzed-1.0.0-x86_64-unknown-linux-musl/oxzed ~/.local/bin/
 ```
 
-Or, from a clone of the repository:
+Or, with Rust 1.98 or later installed, let Cargo build it:
 
 ```sh
-cargo install --path . --locked
+cargo install oxzed --locked
 ```
 
-The build takes a minute or two. It puts the `oxzed` command in
-`~/.cargo/bin`, which rustup adds to your `PATH`: open a new terminal if the
-command is not found. Check it:
+Check it:
 
 ```sh
 oxzed --version
 ```
 
-The same `cargo install` command with `--force` updates oxzed, and
-`cargo uninstall oxzed` removes it.
+[Installation](/install/) has the other platforms, the container images, and
+how to verify what you downloaded.
 
 ## 2. Encrypt
 

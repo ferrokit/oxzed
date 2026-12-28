@@ -101,20 +101,44 @@ struct Opened {
 /// undo the other. The second one is refused rather than made to wait: once
 /// the first has put its result in place, the file the second holds is no
 /// longer the archive.
+#[cfg(unix)]
 fn lock(path: &Path) -> Result<std::fs::File> {
+    use std::os::unix::fs::MetadataExt;
+
     let file = std::fs::File::open(path)?;
     if file.try_lock().is_err() {
         return Err(Error::Locked);
     }
     // Between opening and locking, a change may have replaced the file
     // behind the name: what is locked must still be what the name leads to.
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let (held, named) = (file.metadata()?, std::fs::metadata(path)?);
-        if (held.dev(), held.ino()) != (named.dev(), named.ino()) {
-            return Err(Error::Locked);
-        }
+    let (held, named) = (file.metadata()?, std::fs::metadata(path)?);
+    if (held.dev(), held.ino()) != (named.dev(), named.ino()) {
+        return Err(Error::Locked);
+    }
+    Ok(file)
+}
+
+/// Locks the archive against another oxzed modifying it at the same time.
+///
+/// Where a lock keeps every other handle from reading the file, this
+/// process's own included, the lock is taken on a file of the temporary
+/// directory named after the archive's path. That empty file is left
+/// behind: removing it would let a third process lock a new one while a
+/// second still holds the old.
+#[cfg(not(unix))]
+fn lock(path: &Path) -> Result<std::fs::File> {
+    use sha2::{Digest, Sha256};
+
+    let real = std::fs::canonicalize(path)?;
+    let digest = Sha256::digest(real.as_os_str().as_encoded_bytes());
+    let name = format!("oxzed-{}.lock", hex::encode(&digest[..16]));
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(std::env::temp_dir().join(name))?;
+    if file.try_lock().is_err() {
+        return Err(Error::Locked);
     }
     Ok(file)
 }

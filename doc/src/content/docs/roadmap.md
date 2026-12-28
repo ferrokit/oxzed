@@ -75,6 +75,5 @@ Not planned as milestones, and noted so that their absence is not a surprise:
 | Directories | read and extracted; not created, not removed |
 | Renewing the archive key | not done: after `rm-user` or `passwd`, an older copy of the archive still opens with the old secret |
 | Archives larger than memory | everything is held in memory: about four times the size of what is written |
-| Other platforms | developed and tested on Linux only |
+| Other platforms | the tests run on Linux, macOS and Windows; the comparison with the official client was made on Linux only |
 | Other client versions | checked against ZED! FREE 2025.1.14 and 2026.3.6; no older version and no paid edition was available |
-| crates.io, pre-built binaries | neither is published |
