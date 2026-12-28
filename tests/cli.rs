@@ -378,8 +378,11 @@ fn create_and_add_refuse_what_cannot_be_extracted() {
     let d = dir("unusable-names");
     let good = d.join("good.txt");
     std::fs::write(&good, b"x").expect("writing");
+    // A name only Unix lets a file have: the separator of another system.
     let bad = d.join("back\\slash.txt");
-    std::fs::write(&bad, b"x").expect("writing");
+    if cfg!(unix) {
+        std::fs::write(&bad, b"x").expect("writing");
+    }
     let sub = d.join("sub");
     std::fs::create_dir(&sub).expect("directory");
     let archive = d.join("a.zed");
@@ -390,8 +393,10 @@ fn create_and_add_refuse_what_cannot_be_extracted() {
         sub.to_str().expect("path"),
     );
 
-    let out = oxzed(&["create", "-o", a, b, "--password-stdin"]);
-    assert!(text(&out.stderr).contains("cannot be stored in an archive"));
+    if cfg!(unix) {
+        let out = oxzed(&["create", "-o", a, b, "--password-stdin"]);
+        assert!(text(&out.stderr).contains("cannot be stored in an archive"));
+    }
     let out = oxzed(&["create", "-o", a, s, "--password-stdin"]);
     assert!(text(&out.stderr).contains("is a directory"));
     let out = oxzed(&["create", "-o", a, "-l", "", g, "--password-stdin"]);
@@ -402,8 +407,10 @@ fn create_and_add_refuse_what_cannot_be_extracted() {
         .status
         .success());
     let before = std::fs::read(&archive).expect("reading");
-    let out = oxzed(&["add", a, b, "--password-stdin"]);
-    assert!(text(&out.stderr).contains("cannot be stored in an archive"));
+    if cfg!(unix) {
+        let out = oxzed(&["add", a, b, "--password-stdin"]);
+        assert!(text(&out.stderr).contains("cannot be stored in an archive"));
+    }
     let out = oxzed(&["add", a, a, "--password-stdin"]);
     assert!(text(&out.stderr).contains("cannot be added to itself"));
     let out = oxzed(&["add-user", a, "bad\u{1b}login", "--password-stdin"]);
