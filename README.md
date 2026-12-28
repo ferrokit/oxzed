@@ -238,6 +238,12 @@ are listed in [`CHANGELOG.md`](CHANGELOG.md).
   control or licensing mechanism.
 - It is **not affiliated with, endorsed by or supported by Prim'X Technologies**.
   ZED! and the other names mentioned are trademarks of their respective owners.
+- It draws on the **public 2017 specification** and on **observation of the
+  free client**: the archives it produces and how it reacts to archives
+  submitted to it. Its purpose is interoperability. See
+  [the method](https://aydev-fr.github.io/oxzed/client/method/) and
+  [the sources](https://aydev-fr.github.io/oxzed/sources/), which cite the
+  other published work on the format.
 - This is **not legal advice**. Users are responsible for complying with the
   law of their jurisdiction and with the licence terms of any software they use.
 

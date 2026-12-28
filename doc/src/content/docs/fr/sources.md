@@ -73,6 +73,27 @@ gratuit :
 
 Le paquet est propriétaire et n'est pas redistribué avec ce projet.
 
+## Autres travaux publiés
+
+Le format a été étudié et implémenté par d'autres, indépendamment d'oxzed.
+Aucun code de leur part n'est utilisé ici ; ils sont cités parce que ce qu'ils
+publient et ce qu'oxzed implémente concordent.
+
+- **« Zed-Files : aux frontières du réel »**, Camille Mougey (ANSSI),
+  [SSTIC 2024](https://www.sstic.org/media/SSTIC2024/SSTIC-actes/zed-files__aux_frontires_du_rel/SSTIC2024-Article-zed-files__aux_frontires_du_rel-mougey_GIwCgVf.pdf). Une étude de ZED! et de ZoneCentral par analyse
+  statique et dynamique du logiciel. Sa figure 11 résume un fichier `.zed` :
+  la propriété `_seals` avec un SHA-256 et un HMAC-SHA-256 pour le `_ctlfile`
+  et le `_catalog`, la clé HMAC conservée dans le `_ctlfile`, et un
+  HMAC-SHA-256 pour chaque fichier.
+  L'article rapporte aussi les vulnérabilités trouvées et leur correction par
+  l'éditeur.
+- [go-fde/zed](https://github.com/go-fde/zed), en Go, sous licence
+  BSD-3-Clause : lit et écrit des archives. Son README décrit le calcul des
+  sceaux d'intégrité, le condensé racine et les deux valeurs que porte chaque
+  fichier, tels qu'oxzed les implémente.
+- [stefanopradella/dezed](https://github.com/stefanopradella/dezed), en C++,
+  sous licence GPL-3.0-or-later : lit et extrait des archives.
+
 ## Les outils de diagnostic
 
 Programmes de recherche et outils du dépôt, conservés parce qu'ils sont la

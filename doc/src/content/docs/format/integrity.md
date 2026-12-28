@@ -91,6 +91,12 @@ written**: the stream goes out with a zero placeholder, then
 changes nothing the digest sees (those bytes sit inside the masked region), so
 the scheme is self-consistent rather than circular.
 
+:::note[The mask]
+Not zero, not `0xff`: `0xa5`. The same construction, mask included, is
+described independently by the [go-fde/zed](https://github.com/go-fde/zed)
+project, see [Sources](/sources/#other-published-work).
+:::
+
 ### Containers larger than 1 MiB
 
 `80220200` = 0x00100000 = 1 MiB is a **segment size**. The container is cut into
@@ -161,6 +167,15 @@ extraction fails with:
 
 `00400500` is not checked at that point: with a wrong value and correct seals
 everywhere else, the file extracts normally.
+
+Mutating a client archive with the other seals recomputed
+(`research/reseal.rs`) shows which of the two values matters and that it
+covers the ciphertext. The construction reproduces
+both values on every file of five archives written by that client, 38 files
+from 0 bytes to 3 MB, which `tests/client_2026.rs` checks. That the 2026
+client applies the same check to archives declaring the 2025.1.14 markers is
+the reason to believe that version uses the same construction; it was not
+re-verified against a 2025.1.14 installation.
 
 `oxzed extract` performs the same check and refuses a file whose stream seal
 is wrong, unless `--no-verify` is given. A wrong content seal is reported as a

@@ -35,7 +35,7 @@ Les archives de test contiennent des fichiers choisis aux **limites** du format 
 Chaque fichier témoin est conservé avec son condensé SHA-256 : le test réussit
 si l'extraction restitue exactement les mêmes octets.
 
-## Techniques
+## Sept techniques
 
 ### Différentiel octet pour octet
 
@@ -86,6 +86,9 @@ technique la seule ici dont les résultats positifs n'appellent aucune autre
 confirmation. Ses résultats négatifs sont plus faibles : ils disent qu'une
 valeur est hors de l'espace exploré, rien de plus, et l'outil documente donc cet
 espace.
+
+C'est ce qui a tranché la [dérivation des sceaux](/fr/format/integrity/). Elle ne
+demande que des archives que le client a produites.
 
 ### Aller jusqu'au bout par l'interface
 

@@ -35,7 +35,7 @@ Test archives contain files chosen at the format's **boundaries**:
 Each witness file is kept with its SHA-256 digest: the test passes if extraction
 returns exactly the same bytes.
 
-## Techniques
+## Seven techniques
 
 ### Byte-for-byte differential
 
@@ -84,6 +84,9 @@ A 32-byte match is not a coincidence, which makes this the one technique here
 whose positive results need no further confirmation. Its negative results are
 weaker: they say a value is outside the space explored, nothing more, so the
 tool documents that space.
+
+This is what settled the [seal derivation](/format/integrity/). It needs only
+archives the client produced.
 
 ### Going all the way through the interface
 

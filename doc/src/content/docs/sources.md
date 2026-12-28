@@ -70,6 +70,27 @@ Publisher: Prim'X Technologies,
 
 The package is proprietary and is not redistributed with this project.
 
+## Other published work
+
+The format has been studied and implemented by others, independently of
+oxzed. No code of theirs is used here; they are cited because what they
+publish and what oxzed implements agree.
+
+- **"Zed-Files : aux frontières du réel"**, Camille Mougey (ANSSI),
+  [SSTIC 2024](https://www.sstic.org/media/SSTIC2024/SSTIC-actes/zed-files__aux_frontires_du_rel/SSTIC2024-Article-zed-files__aux_frontires_du_rel-mougey_GIwCgVf.pdf), in French. A study of ZED! and ZoneCentral by static
+  and dynamic analysis of the software. Its figure 11 summarises a `.zed`
+  file: the `_seals` property with a SHA-256 and an HMAC-SHA-256 for the
+  `_ctlfile` and the `_catalog`, the HMAC key held in the `_ctlfile`, and an
+  HMAC-SHA-256 for each file.
+  The paper also reports the vulnerabilities found and their correction by
+  the publisher.
+- [go-fde/zed](https://github.com/go-fde/zed), in Go, under the BSD-3-Clause
+  licence: reads and writes archives. Its README describes the computation of
+  the integrity seals, the root digest and the two values each file carries,
+  as oxzed implements them.
+- [stefanopradella/dezed](https://github.com/stefanopradella/dezed), in C++,
+  under the GPL-3.0-or-later licence: reads and extracts archives.
+
 ## The diagnostic tools
 
 Research programs and tools in the repository, kept because they are how several
