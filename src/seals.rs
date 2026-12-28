@@ -426,6 +426,15 @@ pub const SEGMENT_SIZE: usize = 0x0010_0000;
 /// the size: the segment hashes are concatenated into the HMAC's message, they
 /// are not stored. A container under 1 MiB has a single segment, and the
 /// formula reduces to `HMAC(key, SHA-256(container) || date)`.
+///
+/// The single-segment form is verified on all four fixtures of ZED! FREE
+/// 2025.1.14 by `tests/seals.rs`. The multi-segment form was established against ZED! FREE
+/// 2026.3.6 used as an oracle: it refuses a stream holding several digests
+/// ("Data encoding error"), reports an alteration for a hash of the whole
+/// file, for a hash of the concatenated segment hashes and for per-segment
+/// HMACs, and accepts this one silently, on two and on three segments. A 3 MB
+/// archive created in that client then showed it writes the same digest,
+/// which `tests/client_2026.rs` checks.
 pub fn root_digest(container: &[u8], payload_at: usize, seal_key: &[u8]) -> Result<[u8; 32]> {
     let end = payload_at
         .checked_add(PAYLOAD_LEN)

@@ -384,6 +384,8 @@ fn seal_stream_matches_the_client_layout() {
 
 /// The seal stream's root digest, on every fixture: an HMAC-SHA-256 under the
 /// secondary key over `SHA-256(container, payload masked) || date`.
+///
+/// The test exists so it cannot quietly rot.
 #[test]
 fn root_digest_reproduces_the_official_client() {
     let paths = fixtures();
@@ -511,6 +513,9 @@ fn root_digest_hashes_one_mebibyte_segments() {
             "{len}-byte container"
         );
 
+        // Under one segment this is the form the 2025 client writes; above
+        // it, hashing the file in one piece is what the client flags as an
+        // alteration.
         let mut whole = Sha256::digest(&masked).to_vec();
         whole.extend_from_slice(&date);
         let single = hmac_sha256(&key, &whole);
