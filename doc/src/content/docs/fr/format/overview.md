@@ -58,17 +58,7 @@ de propriétés.
 
 ## Le modèle de clés
 
-```
-           password ──PKCS#12 or PBKDF2──► user key ─┐
-                                                      │ AES-CBC
-  RSA certificate ──RSA-OAEP───────────────────────── ┤ (decrypts)
-                                                      ▼
-                                             ┌─ archive key ─┐
-                                             │               │
-                                       file names       file contents
-                                       (AES-CBC-CTS)    (zlib, then AES in
-                                                         512-byte chunks)
-```
+![Un mot de passe ou un certificat RSA ouvre la clé d'archive, qui chiffre les noms et le contenu des fichiers](../../../../assets/diagrams/key-model.fr.svg)
 
 1. Une unique **clé d'archive**, de 16 ou 32 octets, chiffre tous les noms et
    tous les contenus. Une **clé secondaire**, enveloppée avec elle, fournit la

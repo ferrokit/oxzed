@@ -33,3 +33,10 @@ A page without a translation is shown in English with a notice.
 - Commands, their output, error messages, tags and file names stay as the
   tool prints them, in both languages.
 - The sidebar labels are translated in `astro.config.mjs`.
+
+## Diagrams
+
+No diagram drawn with characters: a diagram is an SVG file in
+`src/assets/diagrams/`, one per language (`<name>.en.svg`, `<name>.fr.svg`),
+referenced from the page as an image with a text alternative. Formulas,
+hexadecimal dumps and command output stay in code blocks.

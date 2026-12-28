@@ -10,17 +10,7 @@ liste des accès en clair. Il se lit **sans mot de passe**.
 
 ## Structure
 
-```
-┌──────────────────────────────────────────────┐
-│ delimiter         16 B  0765921A2A0774534752073361719300
-│ version            2 B  0200
-│ IV                16 B  random
-│ ciphertext         n B
-│ declared length    4 B  big-endian uint32 = 18 + 16 + n
-│ delimiter         16 B  0765921A2A0774534752073361719300
-│ marker            16 B  "ZoneCentral (R)" + NUL
-└──────────────────────────────────────────────┘
-```
+![L'enveloppe du _ctlfile : délimiteur, version, IV, texte chiffré, longueur déclarée, délimiteur, marqueur](../../../../assets/diagrams/ctlfile-envelope.fr.svg)
 
 La longueur déclarée couvre l'en-tête (délimiteur + version), l'IV et le
 chiffré. Elle situe la fin du chiffré sans parcourir le blob.

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 596" width="760" height="596" role="img" aria-label="Structure of the OLEPS metadata stream">
+<title>Structure of the OLEPS metadata stream</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#6f655c"/></marker></defs>
+<rect width="760" height="596" rx="10" fill="#fbf7f2"/>
+<text x="24" y="34" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" fill="#b5521c" text-anchor="start" font-weight="600">PropertySetStream</text>
+<rect x="24" y="46" width="712" height="204" rx="6" fill="#ffffff" stroke="#cdbfb2"/>
+<text x="40" y="68.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">byte order</text>
+<text x="244" y="68.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">FE FF</text>
+<text x="720" y="68.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal">little-endian</text>
+<line x1="24" y1="80" x2="736" y2="80" stroke="#cdbfb2"/>
+<text x="40" y="102.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">version</text>
+<text x="244" y="102.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">0</text>
+<text x="720" y="102.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal"></text>
+<line x1="24" y1="114" x2="736" y2="114" stroke="#cdbfb2"/>
+<text x="40" y="136.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">system identifier</text>
+<text x="244" y="136.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">0x00020005</text>
+<text x="720" y="136.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal"></text>
+<line x1="24" y1="148" x2="736" y2="148" stroke="#cdbfb2"/>
+<text x="40" y="170.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">CLSID</text>
+<text x="244" y="170.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">fa000000 0488a84c 886836f5 9defd14d</text>
+<text x="720" y="170.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal"></text>
+<line x1="24" y1="182" x2="736" y2="182" stroke="#cdbfb2"/>
+<text x="40" y="204.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">number of sets</text>
+<text x="244" y="204.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">1</text>
+<text x="720" y="204.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal"></text>
+<rect x="25" y="217" width="710" height="32" fill="#fbe9dc"/>
+<line x1="24" y1="216" x2="736" y2="216" stroke="#cdbfb2"/>
+<text x="40" y="238.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">FMTID + offset</text>
+<text x="244" y="238.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">ff000000 0488a84c 886836f5 9defd14d</text>
+<text x="720" y="238.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal"></text>
+<line x1="84" y1="250" x2="84" y2="298" stroke="#6f655c" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="100" y="280" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" fill="#b5521c" text-anchor="start" font-weight="600">PropertySet</text>
+<rect x="24" y="300" width="712" height="272" rx="6" fill="#ffffff" stroke="#cdbfb2"/>
+<text x="40" y="322.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">size, number of properties</text>
+<text x="244" y="322.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal"></text>
+<text x="720" y="322.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal"></text>
+<line x1="24" y1="334" x2="736" y2="334" stroke="#cdbfb2"/>
+<text x="40" y="356.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">table (identifier, offset) × n</text>
+<text x="244" y="356.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal"></text>
+<text x="720" y="356.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal"></text>
+<line x1="24" y1="368" x2="736" y2="368" stroke="#cdbfb2"/>
+<text x="40" y="390.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">id 1</text>
+<text x="244" y="390.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">code page</text>
+<text x="720" y="390.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal">VT_I2 = 1200 (UTF-16)</text>
+<line x1="24" y1="402" x2="736" y2="402" stroke="#cdbfb2"/>
+<text x="40" y="424.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">id 0x80000000</text>
+<text x="244" y="424.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">locale</text>
+<text x="720" y="424.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal">VT_UI4 = 1033 (en-US)</text>
+<line x1="24" y1="436" x2="736" y2="436" stroke="#cdbfb2"/>
+<text x="40" y="458.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">id 0</text>
+<text x="244" y="458.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">dictionary</text>
+<text x="720" y="458.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal">names → identifiers</text>
+<rect x="25" y="471" width="710" height="32" fill="#fbe9dc"/>
+<line x1="24" y1="470" x2="736" y2="470" stroke="#cdbfb2"/>
+<text x="40" y="492.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">id 4</text>
+<text x="244" y="492.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">_ctlfile</text>
+<text x="720" y="492.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal">VT_BLOB</text>
+<rect x="25" y="505" width="710" height="32" fill="#fbe9dc"/>
+<line x1="24" y1="504" x2="736" y2="504" stroke="#cdbfb2"/>
+<text x="40" y="526.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">id 5</text>
+<text x="244" y="526.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">_catalog</text>
+<text x="720" y="526.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal">VT_BLOB</text>
+<rect x="25" y="539" width="710" height="32" fill="#fbe9dc"/>
+<line x1="24" y1="538" x2="736" y2="538" stroke="#cdbfb2"/>
+<text x="40" y="560.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">id 6</text>
+<text x="244" y="560.0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14" fill="#2b2520" text-anchor="start" font-weight="normal">_seals</text>
+<text x="720" y="560.0" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" fill="#6f655c" text-anchor="end" font-weight="normal">VT_BLOB (2025)</text>
+</svg>

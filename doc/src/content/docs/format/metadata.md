@@ -18,25 +18,7 @@ numeric identifier, with a dictionary that maps names to some identifiers.
 
 ## Stream structure
 
-```
-PropertySetStream
-├── byte order           FE FF          (little-endian)
-├── version              0
-├── system identifier    0x00020005
-├── CLSID                fa000000 0488a84c 886836f5 9defd14d
-├── number of sets       1
-└── FMTID + offset       ff000000 0488a84c 886836f5 9defd14d
-        │
-        └── PropertySet
-            ├── size, number of properties
-            ├── table (identifier, offset) × n
-            ├── id 1    code page         VT_I2  = 1200 (UTF-16)
-            ├── id 0x80000000  locale     VT_UI4 = 1033 (en-US)
-            ├── id 0    dictionary        names → identifiers
-            ├── id 4    _ctlfile          VT_BLOB
-            ├── id 5    _catalog          VT_BLOB
-            └── id 6    _seals            VT_BLOB   (2025)
-```
+![The PropertySetStream header and the property set it points to, with the _ctlfile, _catalog and _seals properties](../../../assets/diagrams/property-set-stream.en.svg)
 
 The three useful properties are `VT_BLOB` (type `0x0041`): a 4-byte integer
 giving the length, then the bytes. Their content is

@@ -19,25 +19,7 @@ noms à certains identifiants.
 
 ## Structure du flux
 
-```
-PropertySetStream
-├── byte order           FE FF          (little-endian)
-├── version              0
-├── system identifier    0x00020005
-├── CLSID                fa000000 0488a84c 886836f5 9defd14d
-├── number of sets       1
-└── FMTID + offset       ff000000 0488a84c 886836f5 9defd14d
-        │
-        └── PropertySet
-            ├── size, number of properties
-            ├── table (identifier, offset) × n
-            ├── id 1    code page         VT_I2  = 1200 (UTF-16)
-            ├── id 0x80000000  locale     VT_UI4 = 1033 (en-US)
-            ├── id 0    dictionary        names → identifiers
-            ├── id 4    _ctlfile          VT_BLOB
-            ├── id 5    _catalog          VT_BLOB
-            └── id 6    _seals            VT_BLOB   (2025)
-```
+![L'en-tête PropertySetStream et le jeu de propriétés qu'il désigne, avec les propriétés _ctlfile, _catalog et _seals](../../../../assets/diagrams/property-set-stream.fr.svg)
 
 Les trois propriétés utiles sont des `VT_BLOB` (type `0x0041`) : un entier de
 4 octets donnant la longueur, puis les octets. Leur contenu est
