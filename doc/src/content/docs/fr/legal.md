@@ -49,7 +49,9 @@ La documentation s'appuie sur :
    d'accessibilité standard du bureau ;
 4. ce que demande l'installation du paquet : la liste de ses fichiers et ses
    dépendances déclarées, dont le [bac à sable](/fr/client/sandbox/) a besoin
-   pour exécuter le client.
+   pour exécuter le client ;
+5. les **travaux publiés** sur le format, cités dans les
+   [Sources](/fr/sources/#autres-travaux-publiés).
 
 Le but est d'un bout à l'autre l'interopérabilité : écrire un conteneur que le
 client officiel traite comme l'un des siens, et lire ceux qu'il écrit. Le

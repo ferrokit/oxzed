@@ -46,7 +46,9 @@ The documentation draws on:
    accessibility interface;
 4. what installing the package requires: its file list and its declared
    dependencies, which the [sandbox](/client/sandbox/) needs to run the
-   client.
+   client;
+5. **published research** on the format, cited in
+   [Sources](/sources/#other-published-work).
 
 The purpose throughout is interoperability: writing a container the official
 client treats as its own, and reading the ones it writes. The work was done on
