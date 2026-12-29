@@ -9,7 +9,7 @@ repository = "https://github.com/AYDEV-FR/oxzed"
 homepage = "https://aydev-fr.github.io/oxzed/"
 documentation = "https://aydev-fr.github.io/oxzed/library/"
 readme = "README.md"
-keywords = ["zed", "primx", "archive", "encryption", "interoperability"]
+keywords = ["zed", "archive", "encryption", "interoperability"]
 categories = ["command-line-utilities", "cryptography", "parser-implementations"]
 # The documentation site, the client sandbox scripts and the research
 # notebook are not part of the crate.
