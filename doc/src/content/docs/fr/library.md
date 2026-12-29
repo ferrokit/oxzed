@@ -199,7 +199,7 @@ un programme qui ne fait qu'inspecter des archives.
 `Archive`, `create`, `edit` et `Error` sont ce dont répond le numéro de
 version. Ces modules suivent ce que l'on sait du format : une structure peut
 gagner un champ dans une version mineure, et le
-[journal des modifications](https://github.com/AYDEV-FR/oxzed/blob/main/CHANGELOG.md)
+[journal des modifications](https://github.com/ferrokit/oxzed/blob/main/CHANGELOG.md)
 le signale.
 
 ## Ce qu'il faut garder à l'esprit

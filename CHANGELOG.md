@@ -6,7 +6,7 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html): the
 command line and the public interface of the library are what a version
 number speaks for.
 
-## 1.0.0 - 2026-12-27
+## 1.0.0 - 2026-12-29
 
 The first release.
 
@@ -41,7 +41,7 @@ The first release.
 - Pre-built binaries for Linux (x86-64 and ARM 64, statically linked), macOS
   (Apple silicon and Intel) and Windows.
 - Two container images on ghcr.io, for x86-64 and ARM 64:
-  `ghcr.io/aydev-fr/oxzed`, the binary alone, and the `-alpine` tags, with a
+  `ghcr.io/ferrokit/oxzed`, the binary alone, and the `-alpine` tags, with a
   shell for CI jobs.
 - Every archive and every image has a signed build provenance and a signed
   SBOM, checked with `gh attestation verify`.

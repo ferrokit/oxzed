@@ -15,7 +15,7 @@ and *access* for the account.
 ## 1. Install
 
 Download the archive for your platform from the
-[releases page](https://github.com/AYDEV-FR/oxzed/releases), unpack it and
+[releases page](https://github.com/ferrokit/oxzed/releases), unpack it and
 put the `oxzed` binary in a directory of your `PATH`:
 
 ```sh

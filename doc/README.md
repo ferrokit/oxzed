@@ -9,7 +9,7 @@ npm run dev       # http://localhost:4321/oxzed/
 npm run build     # static site in dist/
 ```
 
-The site is published at <https://aydev-fr.github.io/oxzed/> by
+The site is published at <https://ferrokit.github.io/oxzed/> by
 `.github/workflows/pages.yml` on every push to `main`.
 
 It is served from a sub-path, so `base` is `/oxzed` by default (override it

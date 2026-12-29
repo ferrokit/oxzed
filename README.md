@@ -12,7 +12,7 @@ An **interoperability** project: it does what the official client does with a
 password you already hold. It bypasses nothing and cracks nothing; everything
 goes through the secret.
 
-Documentation, in English and in French: **<https://aydev-fr.github.io/oxzed/>**
+Documentation, in English and in French: **<https://ferrokit.github.io/oxzed/>**
 
 ## Quickstart
 
@@ -35,22 +35,22 @@ with the login `alice` and that password; the commands that modify a container,
 and extraction by the client, were checked on 2026.3.6 only. And `extract` works the same on a container
 received from someone using ZED!.
 
-The [quickstart](https://aydev-fr.github.io/oxzed/quickstart/) walks through these commands one by one, and
-[Usage](https://aydev-fr.github.io/oxzed/usage/) has every option, the exit statuses and what each error
+The [quickstart](https://ferrokit.github.io/oxzed/quickstart/) walks through these commands one by one, and
+[Usage](https://ferrokit.github.io/oxzed/usage/) has every option, the exit statuses and what each error
 message means. `oxzed <command> --help` describes the options too.
 
 ## Installation
 
 | | |
 |---|---|
-| A pre-built binary | Linux (x86-64, ARM 64, static), macOS (Apple silicon, Intel) and Windows, on the [releases page](https://github.com/AYDEV-FR/oxzed/releases) |
+| A pre-built binary | Linux (x86-64, ARM 64, static), macOS (Apple silicon, Intel) and Windows, on the [releases page](https://github.com/ferrokit/oxzed/releases) |
 | With Cargo | `cargo install oxzed --locked` (Rust 1.98 or later and a C linker) |
-| A container image | `ghcr.io/aydev-fr/oxzed`, the binary alone, and `ghcr.io/aydev-fr/oxzed:alpine`, with a shell for CI jobs |
+| A container image | `ghcr.io/ferrokit/oxzed`, the binary alone, and `ghcr.io/ferrokit/oxzed:alpine`, with a shell for CI jobs |
 | From source | `cargo install --path . --locked` in a clone |
 
 ```sh
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" \
-    ghcr.io/aydev-fr/oxzed:1 list secret.zed
+    ghcr.io/ferrokit/oxzed:1 list secret.zed
 ```
 
 Once installed, oxzed has no system dependency and needs no network access.
@@ -59,7 +59,7 @@ comparison with the official client was made on Linux.
 
 Every archive and every image comes with a signed build provenance and a
 signed SBOM, which `gh attestation verify` checks. The
-[installation page](https://aydev-fr.github.io/oxzed/install/) has the
+[installation page](https://ferrokit.github.io/oxzed/install/) has the
 details, and a GitLab CI example.
 
 ## The library
@@ -92,7 +92,7 @@ fn main() -> oxzed::Result<()> {
 ```
 
 `oxzed::edit` adds and removes files and accesses and changes a password. The
-[library page](https://aydev-fr.github.io/oxzed/library/) presents the API, `cargo doc --open` gives its
+[library page](https://ferrokit.github.io/oxzed/library/) presents the API, `cargo doc --open` gives its
 reference, and [`examples/`](examples/) holds three programs to start from.
 
 ## Status
@@ -111,7 +111,7 @@ reference, and [`examples/`](examples/) holds three programs to start from.
 
 Validated against the official client in two versions, **ZED! FREE 2025.1.14**
 and **ZED! FREE 2026.3.6**; no older version and no paid edition was tested.
-[The level of evidence for each result](https://aydev-fr.github.io/oxzed/client/method/#level-of-evidence-for-each-result) gives the detail and
+[The level of evidence for each result](https://ferrokit.github.io/oxzed/client/method/#level-of-evidence-for-each-result) gives the detail and
 its limits. Keep another copy of anything that matters.
 
 **Trust.** ZED! holds official qualifications: a Common Criteria
@@ -131,7 +131,7 @@ Not started, in the order they are planned:
    extracting it.
 3. **A graphical interface** on top of the library.
 
-The [roadmap page](https://aydev-fr.github.io/oxzed/roadmap/) says what each one needs.
+The [roadmap page](https://ferrokit.github.io/oxzed/roadmap/) says what each one needs.
 
 ## The format
 
@@ -139,8 +139,8 @@ The [reverse-engineered 2017 specification](references/zed.md) remains reliable
 on the structure, but 2025 and 2026 archives depart from it on seven points,
 a per-file IV among them. The documentation describes the format as the
 client writes it today, starting from the
-[overview](https://aydev-fr.github.io/oxzed/format/overview/), and lists the
-[differences](https://aydev-fr.github.io/oxzed/format/divergences/).
+[overview](https://ferrokit.github.io/oxzed/format/overview/), and lists the
+[differences](https://ferrokit.github.io/oxzed/format/divergences/).
 
 ## Security
 
@@ -219,13 +219,13 @@ on crates.io. Changes are listed in [`CHANGELOG.md`](CHANGELOG.md).
 - It draws on the **public 2017 specification** and on **observation of the
   free client**: the archives it produces and how it reacts to archives
   submitted to it. Its purpose is interoperability. See
-  [the method](https://aydev-fr.github.io/oxzed/client/method/) and
-  [the sources](https://aydev-fr.github.io/oxzed/sources/), which cite the
+  [the method](https://ferrokit.github.io/oxzed/client/method/) and
+  [the sources](https://ferrokit.github.io/oxzed/sources/), which cite the
   other published work on the format.
 - This is **not legal advice**. Users are responsible for complying with the
   law of their jurisdiction and with the licence terms of any software they use.
 
-The full notice is [in the documentation](https://aydev-fr.github.io/oxzed/legal/).
+The full notice is [in the documentation](https://ferrokit.github.io/oxzed/legal/).
 
 ## Licence
 

@@ -6,11 +6,11 @@ description: Install oxzed from a pre-built binary, with Cargo, as a container i
 oxzed is one program with no system dependency, and it needs no network
 access. Take it in whichever form suits you: all of them are built from the
 same tagged commit by the same
-[workflow](https://github.com/AYDEV-FR/oxzed/blob/main/.github/workflows/release.yml).
+[workflow](https://github.com/ferrokit/oxzed/blob/main/.github/workflows/release.yml).
 
 ## A pre-built binary
 
-Each [release](https://github.com/AYDEV-FR/oxzed/releases) carries an archive
+Each [release](https://github.com/ferrokit/oxzed/releases) carries an archive
 per platform, holding the `oxzed` binary, the README, the licence and the
 changelog:
 
@@ -59,8 +59,8 @@ Two images are published on `ghcr.io`, each for x86-64 and ARM 64:
 
 | Image | Holds | For |
 |---|---|---|
-| `ghcr.io/aydev-fr/oxzed:<version>` | the binary and nothing else | running one command |
-| `ghcr.io/aydev-fr/oxzed:<version>-alpine` | the binary on Alpine Linux, with a shell | CI jobs that run a script in the image |
+| `ghcr.io/ferrokit/oxzed:<version>` | the binary and nothing else | running one command |
+| `ghcr.io/ferrokit/oxzed:<version>-alpine` | the binary on Alpine Linux, with a shell | CI jobs that run a script in the image |
 
 `<version>` is `1.0.0`, or `1.0` or `1` to follow the patch or minor
 releases; `latest` and `alpine` name the latest release of each image.
@@ -70,7 +70,7 @@ files there, and run as yourself so that what oxzed writes belongs to you:
 
 ```sh
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" \
-    ghcr.io/aydev-fr/oxzed:1 create -o secret.zed -l alice report.pdf
+    ghcr.io/ferrokit/oxzed:1 create -o secret.zed -l alice report.pdf
 ```
 
 `-it` gives oxzed a terminal to ask the password on. Without a terminal, pass
@@ -80,7 +80,7 @@ The second image has no entrypoint, which is what GitLab CI expects:
 
 ```yaml
 encrypt:
-  image: ghcr.io/aydev-fr/oxzed:1-alpine
+  image: ghcr.io/ferrokit/oxzed:1-alpine
   script:
     # ZED_PASSWORD is a masked CI/CD variable; create asks for it twice.
     - printf '%s\n%s\n' "$ZED_PASSWORD" "$ZED_PASSWORD" |
@@ -92,12 +92,12 @@ encrypt:
 ## From source
 
 ```sh
-git clone https://github.com/AYDEV-FR/oxzed
+git clone https://github.com/ferrokit/oxzed
 cd oxzed
 cargo install --path . --locked
 ```
 
-`cargo install --git https://github.com/AYDEV-FR/oxzed --locked` does the
+`cargo install --git https://github.com/ferrokit/oxzed --locked` does the
 same without keeping the clone, and installs the latest state of `main`
 rather than a release.
 
@@ -113,14 +113,14 @@ GitHub's artifact attestations, and the
 
 ```sh
 # an archive: built by this repository's release workflow?
-gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo AYDEV-FR/oxzed
+gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo ferrokit/oxzed
 
 # its signed SBOM
-gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo AYDEV-FR/oxzed \
+gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo ferrokit/oxzed \
     --predicate-type https://cyclonedx.org/bom
 
 # an image
-gh attestation verify oci://ghcr.io/aydev-fr/oxzed:1.0.0 --repo AYDEV-FR/oxzed
+gh attestation verify oci://ghcr.io/ferrokit/oxzed:1.0.0 --repo ferrokit/oxzed
 ```
 
 The release also carries the SBOM of each binary as a file

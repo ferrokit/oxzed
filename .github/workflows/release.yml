@@ -34,7 +34,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  IMAGE: ghcr.io/aydev-fr/oxzed
+  IMAGE: ghcr.io/ferrokit/oxzed
 
 defaults:
   run:
@@ -225,11 +225,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # ghcr.io/aydev-fr/oxzed:1.2.3, :1.2, :1, :latest
+          # ghcr.io/ferrokit/oxzed:1.2.3, :1.2, :1, :latest
           - flavor: scratch
             suffix: ''
             floating: latest
-          # ghcr.io/aydev-fr/oxzed:1.2.3-alpine, :1.2-alpine, :1-alpine, :alpine
+          # ghcr.io/ferrokit/oxzed:1.2.3-alpine, :1.2-alpine, :1-alpine, :alpine
           - flavor: alpine
             suffix: -alpine
             floating: alpine

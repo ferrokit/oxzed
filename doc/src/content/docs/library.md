@@ -192,7 +192,7 @@ program that only inspects archives.
 
 `Archive`, `create`, `edit` and `Error` are what the version number speaks
 for. These modules follow what is known of the format: a structure can gain
-a field in a minor version, and the [changelog](https://github.com/AYDEV-FR/oxzed/blob/main/CHANGELOG.md)
+a field in a minor version, and the [changelog](https://github.com/ferrokit/oxzed/blob/main/CHANGELOG.md)
 says so.
 
 ## What to keep in mind

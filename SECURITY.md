@@ -8,7 +8,7 @@ Fixes go into the latest release. Older releases do not receive them.
 
 Do not open a public issue. Use GitHub's private reporting instead: on the
 repository's **Security** tab, choose
-[**Report a vulnerability**](https://github.com/AYDEV-FR/oxzed/security/advisories/new).
+[**Report a vulnerability**](https://github.com/ferrokit/oxzed/security/advisories/new).
 
 A useful report says:
 
@@ -48,4 +48,4 @@ untrusted input. These are vulnerabilities:
 
 oxzed is an independent project. It has not been audited, and no
 certification or qualification covers it or the archives it produces. See the
-[legal notice](https://aydev-fr.github.io/oxzed/legal/).
+[legal notice](https://ferrokit.github.io/oxzed/legal/).

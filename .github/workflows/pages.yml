@@ -37,7 +37,7 @@ jobs:
       - run: npm ci
 
       # A project page is served from https://<owner>.github.io/<repo>/, with
-      # the owner lowercased (AYDEV-FR -> aydev-fr) and the repository name
+      # the owner lowercased (Owner -> owner) and the repository name
       # kept as it is. Deriving both here keeps a fork correct without editing
       # doc/astro.config.mjs. For a custom domain or an <owner>.github.io
       # repository, drop this step and set `site` in that file instead.

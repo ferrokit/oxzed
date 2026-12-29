@@ -6,11 +6,11 @@ description: Installer oxzed depuis un binaire précompilé, avec Cargo, sous fo
 oxzed est un seul programme, sans dépendance système, et il n'a besoin
 d'aucun accès réseau. Prenez-le sous la forme qui vous convient : toutes sont
 construites depuis le même commit étiqueté, par le même
-[workflow](https://github.com/AYDEV-FR/oxzed/blob/main/.github/workflows/release.yml).
+[workflow](https://github.com/ferrokit/oxzed/blob/main/.github/workflows/release.yml).
 
 ## Un binaire précompilé
 
-Chaque [version publiée](https://github.com/AYDEV-FR/oxzed/releases) porte une
+Chaque [version publiée](https://github.com/ferrokit/oxzed/releases) porte une
 archive par plateforme, qui contient le binaire `oxzed`, le README, la licence
 et le journal des modifications :
 
@@ -62,8 +62,8 @@ Deux images sont publiées sur `ghcr.io`, chacune pour x86-64 et ARM 64 :
 
 | Image | Contient | Pour |
 |---|---|---|
-| `ghcr.io/aydev-fr/oxzed:<version>` | le binaire et rien d'autre | lancer une commande |
-| `ghcr.io/aydev-fr/oxzed:<version>-alpine` | le binaire sur Alpine Linux, avec un shell | les tâches de CI qui exécutent un script dans l'image |
+| `ghcr.io/ferrokit/oxzed:<version>` | le binaire et rien d'autre | lancer une commande |
+| `ghcr.io/ferrokit/oxzed:<version>-alpine` | le binaire sur Alpine Linux, avec un shell | les tâches de CI qui exécutent un script dans l'image |
 
 `<version>` vaut `1.0.0`, ou `1.0` ou `1` pour suivre les versions
 correctives ou mineures ; `latest` et `alpine` désignent la dernière version
@@ -75,7 +75,7 @@ Montez-y vos fichiers, et lancez-la sous votre identité pour que ce qu'oxzed
 
 ```sh
 docker run --rm -it --user "$(id -u):$(id -g)" -v "$PWD:/work" \
-    ghcr.io/aydev-fr/oxzed:1 create -o secret.zed -l alice report.pdf
+    ghcr.io/ferrokit/oxzed:1 create -o secret.zed -l alice report.pdf
 ```
 
 `-it` donne à oxzed un terminal où demander le mot de passe. Sans terminal,
@@ -85,7 +85,7 @@ La seconde image n'a pas de point d'entrée, ce qu'attend GitLab CI :
 
 ```yaml
 encrypt:
-  image: ghcr.io/aydev-fr/oxzed:1-alpine
+  image: ghcr.io/ferrokit/oxzed:1-alpine
   script:
     # ZED_PASSWORD est une variable CI/CD masquée ; create la demande deux fois.
     - printf '%s\n%s\n' "$ZED_PASSWORD" "$ZED_PASSWORD" |
@@ -97,12 +97,12 @@ encrypt:
 ## Depuis les sources
 
 ```sh
-git clone https://github.com/AYDEV-FR/oxzed
+git clone https://github.com/ferrokit/oxzed
 cd oxzed
 cargo install --path . --locked
 ```
 
-`cargo install --git https://github.com/AYDEV-FR/oxzed --locked` fait la même
+`cargo install --git https://github.com/ferrokit/oxzed --locked` fait la même
 chose sans conserver le clone, et installe le dernier état de `main` plutôt
 qu'une version publiée.
 
@@ -118,14 +118,14 @@ par les attestations d'artefacts de GitHub, et la
 
 ```sh
 # une archive : construite par le workflow de publication de ce dépôt ?
-gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo AYDEV-FR/oxzed
+gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo ferrokit/oxzed
 
 # son SBOM signé
-gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo AYDEV-FR/oxzed \
+gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo ferrokit/oxzed \
     --predicate-type https://cyclonedx.org/bom
 
 # une image
-gh attestation verify oci://ghcr.io/aydev-fr/oxzed:1.0.0 --repo AYDEV-FR/oxzed
+gh attestation verify oci://ghcr.io/ferrokit/oxzed:1.0.0 --repo ferrokit/oxzed
 ```
 
 La version publiée porte aussi le SBOM de chaque binaire sous forme de fichier

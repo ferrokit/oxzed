@@ -8,7 +8,7 @@ import baseLinks from './plugins/base-links.mjs';
 // The defaults are the published location, so a local `npm run build` matches
 // what CI produces; the deploy workflow overrides them with values derived
 // from the repository, which keeps forks correct without editing this file.
-const site = process.env.OXZED_SITE || 'https://aydev-fr.github.io';
+const site = process.env.OXZED_SITE || 'https://ferrokit.github.io';
 const base = process.env.OXZED_BASE || '/oxzed';
 
 // https://astro.build/config

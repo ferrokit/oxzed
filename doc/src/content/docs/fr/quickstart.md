@@ -16,7 +16,7 @@ disent *archive* pour le conteneur et *access* pour le compte.
 ## 1. Installer
 
 Téléchargez l'archive de votre plateforme depuis la
-[page des versions](https://github.com/AYDEV-FR/oxzed/releases), décompressez-la
+[page des versions](https://github.com/ferrokit/oxzed/releases), décompressez-la
 et placez le binaire `oxzed` dans un répertoire de votre `PATH` :
 
 ```sh
