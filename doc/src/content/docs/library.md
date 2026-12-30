@@ -148,8 +148,12 @@ fn main() -> oxzed::Result<()> {
 }
 ```
 
-Each one writes the new archive beside the original, reopens and checks it,
-then puts it in its place: a failure leaves the original untouched. The
+Each one first checks the seals of the original, those of the archive as a
+whole and the stream seal of every file, and fails with `Error::Altered` or
+`Error::SealMismatch` when one does not hold: writing the archive back seals
+it anew, which would vouch for a change made by someone without the
+password. It then writes the new archive beside the original, reopens and
+checks it, and puts it in its place: a failure leaves the original untouched. The
 [limits of the commands](/usage/#modify-an-archive) are those of the
 functions.
 
@@ -173,6 +177,7 @@ enumeration. Its variants separate what a program reacts to differently:
 | `Malformed…`, `Damaged`, `OrphanEntry`, `HierarchyCycle`, `HierarchyTooDeep`, `Decompression`, `SizeMismatch` | the archive is damaged |
 | `Locked` | another process is modifying the archive: try again |
 | `AlreadyExists`, `ReadOnly` | the destination is not to be replaced |
+| `Altered` | a function of `edit` was given an archive that is not as its last writer sealed it; it is left as it was |
 | `NotEditable`, `EditCheck` | the archive cannot be modified safely; it is left as it was |
 | `Io` | the file could not be read or written |
 

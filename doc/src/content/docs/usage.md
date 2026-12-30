@@ -320,6 +320,15 @@ checks that every file still reads and every seal holds, and only then puts
 it in the original's place. A failure at any step leaves the original
 untouched.
 
+Before any of that, the seals of the original are checked, those of the
+archive as a whole and the stream seal of every file, and the command stops
+without writing anything when one does not hold. The new container is sealed
+by oxzed, with the key your password opens: modifying an archive that
+someone altered without the password would make that alteration look like
+your doing, and the official client would then open it without a warning.
+An archive whose seal stream is missing is refused for the same reason.
+`oxzed extract --dry-run` shows what the seals of an archive say.
+
 What follows from that:
 
 - the archive's directory must be writable, and have room for a second copy;
@@ -385,6 +394,7 @@ with a damaged archive:
 | `an access entry named "..." already exists in this archive` | `add-user` was given a login already in use |
 | `"..." is the access that opened the archive; open it with another one to remove it` | `rm-user` was asked to remove the access it is using |
 | `"..." is a mandatory access and cannot be removed` | `rm-user` was given a recovery access |
-| `this archive cannot be modified: ...` | the file is read-only, or it has no `_seals` property or no seal key (archives older than the seals), or it holds metadata oxzed would lose |
-| `the modified archive failed its own check (...)` | the rewritten archive did not read back correctly, most often because a file in the original was already damaged; the original is untouched |
+| `this archive cannot be modified: ...` | the file is read-only, or it has no `_seals` property or no seal key (archives older than the seals), or one of its files carries no seal, or it holds metadata oxzed would lose |
+| `the archive was modified after it was last sealed (...); it is left as it was` | `add`, `rm`, `add-user`, `rm-user`, `passwd`: the seals of the archive do not hold, and the command would have sealed it anew; nothing was written |
+| `the modified archive failed its own check (...)` | the rewritten archive did not read back correctly, the original is untouched |
 | `two entries are named "..." in the same directory` | a name used twice, in the archive or among the files given to `create` or `add` |

@@ -123,6 +123,9 @@ fn hint(e: &anyhow::Error) -> Option<&'static str> {
         oxzed::Error::AmbiguousUser(_) => Some("choose one with --login"),
         oxzed::Error::Locked => Some("run the command again once the other one is done"),
         oxzed::Error::AlreadyExists(_) => Some("use --overwrite to replace it"),
+        oxzed::Error::Altered(_) => {
+            Some("`oxzed extract --dry-run` shows what the seals of the archive say")
+        }
         oxzed::Error::Io(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
             Some("the archive is truncated")
         }

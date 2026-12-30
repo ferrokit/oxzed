@@ -2,6 +2,9 @@
 //! it: `_ctlfile` is only protected by a key every archive shares, and the
 //! container is an ordinary compound file.
 
+// Each test file uses its own part of this.
+#![allow(dead_code)]
+
 use std::io::Write;
 use std::path::Path;
 
@@ -11,6 +14,12 @@ use oxzed::tlv::Tlv;
 /// everything else as it was: the catalog, the `_seals` property and every
 /// stream. No password is involved.
 pub(crate) fn rewrite_ctlfile(path: &Path, change: impl FnOnce(&mut Tlv)) {
+    rewrite(path, |ctlfile, _| change(ctlfile));
+}
+
+/// Rewrites the archive with its `_ctlfile` and its `_catalog` changed by
+/// `change`, and everything else as it was. No password is involved.
+pub(crate) fn rewrite(path: &Path, change: impl FnOnce(&mut Tlv, &mut Tlv)) {
     let mut container = oxzed::cfb::Container::open(path).expect("container");
     let props =
         oxzed::oleps::parse(&container.metadata_stream().expect("metadata")).expect("property set");
@@ -18,15 +27,13 @@ pub(crate) fn rewrite_ctlfile(path: &Path, change: impl FnOnce(&mut Tlv)) {
     let plain = oxzed::meta::deobfuscate_ctlfile(props.get("_ctlfile").expect("_ctlfile"))
         .expect("the static key opens _ctlfile");
     let mut ctlfile = Tlv::parse(&plain).expect("fields");
-    change(&mut ctlfile);
+    let mut catalog = Tlv::parse(props.get("_catalog").expect("_catalog")).expect("entries");
+    change(&mut ctlfile, &mut catalog);
     let ctlfile = oxzed::meta::obfuscate_ctlfile(&ctlfile.encode()).expect("obfuscation");
 
-    let metadata = oxzed::oleps::build_with_seals(
-        &ctlfile,
-        props.get("_catalog").expect("_catalog"),
-        props.get("_seals").ok(),
-    )
-    .expect("property set");
+    let metadata =
+        oxzed::oleps::build_with_seals(&ctlfile, &catalog.encode(), props.get("_seals").ok())
+            .expect("property set");
 
     let metadata_path = format!("/{}", oxzed::cfb::METADATA_STREAM);
     let mut nodes = Vec::new();

@@ -19,6 +19,8 @@ use oxzed::create::Input;
 use oxzed::seals::Verdict;
 use oxzed::{edit, extract, seals, Error};
 
+mod tamper;
+
 const PASSWORD: &str = "Edit password é #1";
 const LOGIN: &str = "witness";
 
@@ -403,6 +405,144 @@ fn changed_password_replaces_the_old_one() {
             };
             assert_eq!(a, b);
         }
+    }
+}
+
+/// The five changes, each as a closure that tries it on an archive made by
+/// [`with_carol`].
+type Change = fn(&Path) -> oxzed::Result<()>;
+
+const CHANGES: [(&str, Change); 5] = [
+    ("add", |p| {
+        edit::add_files(p, Some(LOGIN), PASSWORD, &[input("x.txt", 3)])
+    }),
+    ("rm", |p| {
+        edit::remove_files(p, Some(LOGIN), PASSWORD, &["a.txt"]).map(|_| ())
+    }),
+    ("add-user", |p| {
+        edit::add_password_access(p, Some(LOGIN), PASSWORD, "bob", "Bob's own")
+    }),
+    ("rm-user", |p| {
+        edit::remove_access(p, Some(LOGIN), PASSWORD, "carol")
+    }),
+    ("passwd", |p| {
+        edit::change_password(p, Some(LOGIN), PASSWORD, "Another one")
+    }),
+];
+
+/// The archive of [`archive`], with a second access for `rm-user` to remove.
+fn with_carol(d: &Path) -> PathBuf {
+    let (path, _) = archive(d);
+    edit::add_password_access(&path, None, PASSWORD, "carol", "Carol's").expect("add-user");
+    path
+}
+
+/// What the seals say of the archive as a whole.
+fn defects(path: &Path) -> Vec<seals::Defect> {
+    oxzed::Archive::open(path)
+        .expect("open")
+        .unlock(Some(LOGIN), PASSWORD)
+        .expect("unlock")
+        .defects()
+        .expect("defects")
+}
+
+/// A change writes the archive back with fresh seals. Made on an archive
+/// someone altered without the password, it would vouch for the alteration:
+/// each change checks the seals first, and leaves such an archive alone.
+#[test]
+fn an_altered_archive_is_not_resealed() {
+    type Alteration = fn(&Path);
+    let alterations: [(&str, Alteration, seals::Defect); 2] = [
+        (
+            "ctlfile",
+            // A field more among the parameters and the accesses.
+            |p| {
+                tamper::rewrite_ctlfile(p, |ctlfile| {
+                    ctlfile.fields.push(oxzed::tlv::Field {
+                        tag: oxzed::tlv::Tag::new([0x00, 0x7f, 0x05, 0x00]),
+                        value: b"slipped in".to_vec(),
+                    });
+                });
+            },
+            seals::Defect::Ctlfile,
+        ),
+        (
+            "catalog",
+            // The last file struck off the list.
+            |p| {
+                tamper::rewrite(p, |_, catalog| {
+                    catalog.fields.pop();
+                });
+            },
+            seals::Defect::Catalog,
+        ),
+    ];
+
+    for (what, alter, defect) in alterations {
+        for (command, change) in CHANGES {
+            let d = dir(&format!("altered-{what}-{command}"));
+            let path = with_carol(&d);
+            alter(&path);
+            assert!(defects(&path).contains(&defect), "{what}: not altered");
+            let before = std::fs::read(&path).expect("reading");
+
+            let result = change(&path);
+            assert!(
+                matches!(result, Err(Error::Altered(_))),
+                "{command} on an altered {what}: {result:?}"
+            );
+            assert_eq!(
+                std::fs::read(&path).expect("reading"),
+                before,
+                "{command} on an altered {what} wrote to the archive"
+            );
+            assert!(defects(&path).contains(&defect), "{what}: resealed");
+        }
+    }
+}
+
+/// A stream changed by someone who then put the root digest right, which
+/// takes the password: the container's seals hold, the file's own does not.
+#[test]
+fn a_file_whose_seal_does_not_hold_stops_a_change() {
+    for (command, change) in CHANGES {
+        let d = dir(&format!("altered-stream-{command}"));
+        let path = with_carol(&d);
+
+        let meta = oxzed::read_metadata(&path).expect("metadata");
+        let key = extract::unlock(&meta, Some(LOGIN), PASSWORD).expect("unlock");
+        let mut c = oxzed::cfb::Container::open(&path).expect("container");
+        let big = meta
+            .entries
+            .iter()
+            .find(|e| extract::filename(&meta, &key, e).expect("name") == "c.bin")
+            .expect("c.bin");
+        let stored = extract::file_stream(&mut c, big).expect("stream");
+        let props = oxzed::oleps::parse(&c.metadata_stream().expect("stream")).expect("oleps");
+        let plain = oxzed::meta::deobfuscate_ctlfile(props.get("_ctlfile").expect("ctlfile"))
+            .expect("deobfuscation");
+        let seal_key = seals::seal_key(&plain, &key).expect("seal key");
+        drop(c);
+
+        let mut raw = std::fs::read(&path).expect("reading");
+        let needle = &stored[100..140];
+        let at = raw
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .expect("stream bytes in the file");
+        raw[at] ^= 0x01;
+        std::fs::write(&path, &raw).expect("rewrite");
+        seals::finalize_container(&path, &seal_key).expect("root digest");
+        assert!(defects(&path).is_empty(), "the container's seals hold");
+        let before = std::fs::read(&path).expect("reading");
+
+        let result = change(&path);
+        assert!(
+            matches!(&result, Err(Error::SealMismatch(name)) if name == "c.bin"),
+            "{command}: {result:?}"
+        );
+        assert_eq!(std::fs::read(&path).expect("reading"), before);
     }
 }
 

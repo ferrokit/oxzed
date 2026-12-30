@@ -321,6 +321,13 @@ Sur l'intégrité il concorde avec cette page, et ajoute un peu d'histoire :
 - **Ils sont vérifiables à la lecture.** `oxzed::seals::verify` distingue une
   archive intacte d'une archive modifiée, étant donné le mot de passe ;
   `seals::root_digest` fait de même pour le conteneur dans son ensemble.
+- **Qui réécrit une archive s'en porte garant.** Un détenteur du mot de passe
+  qui modifie une archive recalcule chaque sceau sur ce qui s'y trouve. Si
+  quelqu'un qui n'a pas le mot de passe l'a altérée auparavant, les nouveaux
+  sceaux couvrent l'altération, et le lecteur suivant voit une archive en
+  ordre. oxzed vérifie les sceaux de l'originale avant `add`, `rm`,
+  `add-user`, `rm-user` et `passwd`, et refuse de modifier une archive pour
+  laquelle ils ne tiennent pas.
 - **Ils ne valent que tant que leur clé est là.** La clé de sceau est
   enveloppée dans le bloc `801c0600` de `_ctlfile`, et `_ctlfile` est protégé
   par une clé commune à toutes les archives : retirer le bloc ne demande aucun

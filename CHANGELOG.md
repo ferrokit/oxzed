@@ -18,6 +18,15 @@ number speaks for.
   refuse such an archive with `Error::NoSealKey`, and `extract` refuses it
   unless the new `--allow-unsealed` is given, which reads an archive of the
   2017 format with a warning. `Unlocked::read_unverified` still reads it.
+- `add`, `rm`, `add-user`, `rm-user` and `passwd` check the seals of the
+  archive before they change it. They used to read it unchecked and write it
+  back with fresh seals, so that a catalog or a `_ctlfile` altered by someone
+  without the password came out valid, for oxzed and for the official client
+  alike. The functions of `oxzed::edit` now fail with `Error::Altered` when
+  the archive is not as its last writer sealed it, and with
+  `Error::SealMismatch` when a file's stream does not match its seal, without
+  touching the file. An archive without a seal stream, which they used to
+  modify, is refused too.
 
 ### Changed
 

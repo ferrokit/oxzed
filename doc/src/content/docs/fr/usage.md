@@ -333,6 +333,15 @@ et vérifie que chaque fichier se lit toujours et que chaque sceau tient, et
 alors seulement le met à la place de l'original. Un échec à n'importe quelle
 étape laisse l'original intact.
 
+Avant tout cela, les sceaux de l'original sont vérifiés, ceux de l'archive
+entière et le sceau de flux de chaque fichier, et la commande s'arrête sans
+rien écrire si l'un d'eux ne tient pas. Le nouveau conteneur est scellé par
+oxzed, avec la clé qu'ouvre votre mot de passe : modifier une archive que
+quelqu'un a altérée sans le mot de passe ferait passer cette altération pour
+la vôtre, et le client officiel l'ouvrirait ensuite sans avertissement. Une
+archive dont le flux de sceau manque est refusée pour la même raison.
+`oxzed extract --dry-run` montre ce que disent les sceaux d'une archive.
+
 Ce qui en découle :
 
 - le répertoire de l'archive doit être accessible en écriture, et avoir la
@@ -399,6 +408,7 @@ jamais confondu avec une archive endommagée :
 | `an access entry named "..." already exists in this archive` | `add-user` a reçu un identifiant déjà utilisé |
 | `"..." is the access that opened the archive; open it with another one to remove it` | `rm-user` a été chargé de retirer l'accès qu'il utilise |
 | `"..." is a mandatory access and cannot be removed` | `rm-user` a reçu un accès de recouvrement |
-| `this archive cannot be modified: ...` | le fichier est en lecture seule, ou il n'a pas de propriété `_seals` ou pas de clé de sceau (archives antérieures aux sceaux), ou il contient des métadonnées qu'oxzed perdrait |
-| `the modified archive failed its own check (...)` | l'archive réécrite ne s'est pas relue correctement, le plus souvent parce qu'un fichier de l'original était déjà endommagé ; l'original est intact |
+| `this archive cannot be modified: ...` | le fichier est en lecture seule, ou il n'a pas de propriété `_seals` ou pas de clé de sceau (archives antérieures aux sceaux), ou l'un de ses fichiers ne porte pas de sceau, ou il contient des métadonnées qu'oxzed perdrait |
+| `the archive was modified after it was last sealed (...); it is left as it was` | `add`, `rm`, `add-user`, `rm-user`, `passwd` : les sceaux de l'archive ne tiennent pas, et la commande l'aurait scellée à nouveau ; rien n'a été écrit |
+| `the modified archive failed its own check (...)` | l'archive réécrite ne s'est pas relue correctement, l'original est intact |
 | `two entries are named "..." in the same directory` | un nom utilisé deux fois, dans l'archive ou parmi les fichiers donnés à `create` ou `add` |

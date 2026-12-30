@@ -192,6 +192,11 @@ pub enum Error {
     )]
     SealMismatch(String),
 
+    /// The archive is not as its last writer sealed it, and a change would
+    /// seal it anew: it is left as it was.
+    #[error("the archive was modified after it was last sealed ({0}); it is left as it was")]
+    Altered(crate::seals::Defect),
+
     /// The archive has no seal key, so nothing in it can be checked: it is
     /// older than the seals, or the key was removed, which takes no password.
     #[error("the archive has no seal key: nothing tells it from one that was modified")]

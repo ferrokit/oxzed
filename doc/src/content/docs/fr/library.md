@@ -150,8 +150,13 @@ fn main() -> oxzed::Result<()> {
 }
 ```
 
-Chacune écrit la nouvelle archive à côté de l'originale, la rouvre et la
-vérifie, puis la met à sa place : un échec laisse l'originale intacte. Les
+Chacune vérifie d'abord les sceaux de l'originale, ceux de l'archive entière
+et le sceau de flux de chaque fichier, et échoue avec `Error::Altered` ou
+`Error::SealMismatch` si l'un d'eux ne tient pas : réécrire l'archive la
+scelle à nouveau, ce qui cautionnerait une modification faite par quelqu'un
+qui n'a pas le mot de passe. Elle écrit ensuite la nouvelle archive à côté de
+l'originale, la rouvre et la vérifie, puis la met à sa place : un échec
+laisse l'originale intacte. Les
 [limites des commandes](/fr/usage/#modifier-une-archive) sont celles des
 fonctions.
 
@@ -176,6 +181,7 @@ réagit différemment :
 | `Malformed…`, `Damaged`, `OrphanEntry`, `HierarchyCycle`, `HierarchyTooDeep`, `Decompression`, `SizeMismatch` | l'archive est endommagée |
 | `Locked` | un autre processus modifie l'archive : réessayez |
 | `AlreadyExists`, `ReadOnly` | la destination ne doit pas être remplacée |
+| `Altered` | une fonction d'`edit` a reçu une archive qui n'est pas telle que son dernier rédacteur l'a scellée ; elle est laissée telle quelle |
 | `NotEditable`, `EditCheck` | l'archive ne peut pas être modifiée sans risque ; elle est laissée telle quelle |
 | `Io` | le fichier n'a pas pu être lu ou écrit |
 

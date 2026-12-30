@@ -312,6 +312,12 @@ integrity it agrees with this page, and adds some history:
 - **They are verifiable when reading.** `oxzed::seals::verify` tells an intact
   archive from a modified one, given the password; `seals::root_digest` does the
   same for the container as a whole.
+- **Whoever writes an archive back vouches for it.** A holder of the password
+  who modifies an archive recomputes every seal over what is there. If
+  someone without the password altered it first, the new seals cover the
+  alteration, and the next reader sees an archive in order. oxzed checks the
+  seals of the original before `add`, `rm`, `add-user`, `rm-user` and
+  `passwd`, and refuses to change an archive they do not hold for.
 - **They hold only as long as their key is there.** The seal key is wrapped
   in block `801c0600` of `_ctlfile`, and `_ctlfile` is protected by a key
   every archive shares: removing the block takes no password, and leaves

@@ -33,6 +33,12 @@
 //! Requires the archive's secondary key, so an archive without the
 //! `801c0600` block, the 2017 layout, is refused.
 //!
+//! The seals of the original are checked **before** anything is changed:
+//! [`seals::container_defects`](crate::seals::container_defects) must find
+//! nothing, and every file's stream seal must hold. Writing the archive back
+//! seals it anew, and a change someone made without the password would
+//! otherwise leave with seals that vouch for it.
+//!
 //! # Errors
 //!
 //! Every function here can fail the way opening an archive does, and in a
@@ -49,6 +55,10 @@
 //! - [`Error::NotEditable`] when the file is read-only, when it has no seals
 //!   or no secondary key, or when its metadata hold a property oxzed would
 //!   drop;
+//! - [`Error::Altered`] when the archive is not as its last writer sealed
+//!   it, a missing seal stream included, [`Error::SealMismatch`] when a
+//!   file's stream does not match its seal, and [`Error::NotEditable`] again
+//!   when a file carries no stream seal;
 //! - [`Error::EditCheck`] when the new archive does not read back as
 //!   intended, and the errors of [`Metadata::hierarchy_order`] or
 //!   [`Error::MissingStream`] when the catalog it carries over was already
@@ -64,7 +74,7 @@ use zeroize::Zeroizing;
 
 use crate::atomic::Existing;
 use crate::cfb::{Container, METADATA_STREAM};
-use crate::create::{Input, SEAL_STREAM};
+use crate::create::Input;
 use crate::crypto::Derivation;
 use crate::error::{Error, Result};
 use crate::extract;
@@ -73,7 +83,7 @@ use crate::meta::{
     T_LOGIN, T_PASSWORDUSER, T_PBA_CHECKSUM, T_PBA_ITER, T_PBA_SALT, T_PBE_ITER, T_PBE_SALT,
     T_PKCS12_HASHFUNC, T_RSAUSER,
 };
-use crate::seals::{Defect, Verdict};
+use crate::seals::Verdict;
 use crate::tlv::{Tag, Tlv};
 
 /// An archive read whole and unlocked, ready to be changed and written back.
@@ -147,10 +157,6 @@ fn metadata_path() -> String {
     format!("/{METADATA_STREAM}")
 }
 
-fn seal_stream_path() -> String {
-    format!("/{SEAL_STREAM}")
-}
-
 impl Opened {
     fn read(path: &Path, login: Option<&str>, password: &str) -> Result<Self> {
         // Renaming the new file over the original would get past a
@@ -193,6 +199,35 @@ impl Opened {
             }
             other => other,
         })?;
+
+        // Writing the archive back seals it anew: whatever was changed in it
+        // by someone without the password would leave vouched for. The lock
+        // above keeps another oxzed from changing the file in between.
+        if let Some(defect) = crate::seals::container_defects(path, &seal_key)?
+            .into_iter()
+            .next()
+        {
+            return Err(Error::Altered(defect));
+        }
+        for entry in meta.entries.iter().filter(|e| !e.is_dir) {
+            let stream = extract::file_stream(&mut container, entry)?;
+            let verdict = crate::seals::check_file_seal(
+                &seal_key,
+                &entry.file_id,
+                entry.stream_seal.as_deref(),
+                &stream,
+            );
+            if verdict != Verdict::Valid {
+                let name = extract::filename(&meta, &key, entry)
+                    .unwrap_or_else(|_| hex::encode(&entry.file_id));
+                return Err(match verdict {
+                    Verdict::Absent => {
+                        Error::NotEditable(format!("the file {name:?} carries no stream seal"))
+                    }
+                    _ => Error::SealMismatch(name),
+                });
+            }
+        }
 
         let mut nodes = Vec::new();
         for (node, is_stream) in container.tree() {
@@ -243,10 +278,7 @@ impl Opened {
 
         // The root digest covers the finished file. The seal stream itself is
         // carried over as it was, date included: only its digest changes.
-        if self.has_seal_stream() {
-            crate::seals::finalize_container(path, &self.seal_key)?;
-        }
-        Ok(())
+        crate::seals::finalize_container(path, &self.seal_key)
     }
 
     /// The password derivation of the access that opened the archive, for an
@@ -262,10 +294,6 @@ impl Opened {
             }) => Derivation::Pbkdf2Sha512,
             _ => Derivation::Pkcs12Sha256,
         }
-    }
-
-    fn has_seal_stream(&self) -> bool {
-        self.nodes.iter().any(|(n, _)| *n == seal_stream_path())
     }
 
     fn remove_stream(&mut self, entry: &Entry) {
@@ -291,13 +319,7 @@ fn commit(
 ) -> Result<()> {
     crate::atomic::write(path, Existing::Replace, |tmp| {
         opened.write(tmp)?;
-        verify(
-            tmp,
-            &opened.used_login,
-            password,
-            opened.has_seal_stream(),
-            check,
-        )
+        verify(tmp, &opened.used_login, password, check)
     })
 }
 
@@ -307,7 +329,6 @@ fn verify(
     path: &Path,
     login: &str,
     password: &str,
-    sealed: bool,
     check: impl FnOnce(&Path, &Metadata, &[u8]) -> Result<()>,
 ) -> Result<()> {
     let failed = |what: String| Error::EditCheck(what);
@@ -321,11 +342,9 @@ fn verify(
     let ctl_blob = props.get("_ctlfile")?;
     let seal_key = crate::seals::seal_key(&crate::meta::deobfuscate_ctlfile(ctl_blob)?, &key)?;
 
-    // An archive that came without a seal stream leaves without one: that
-    // absence is not this change's doing.
     if let Some(defect) = crate::seals::container_defects(path, &seal_key)?
         .into_iter()
-        .find(|d| sealed || *d != Defect::NoSealStream)
+        .next()
     {
         return Err(failed(defect.to_string()));
     }
