@@ -123,9 +123,11 @@ client's selection alone.
 
 A script stops with a non-zero status, and prints the client's message, when
 the client refuses the archive, the user name, the password or the change.
-It also stops when the client reports an alteration: such an archive opens
-read-only. A change is committed when the tab closes, which every script
-does last.
+It also stops when the client reports an alteration and asks whether to open
+the archive all the same. With `ZED_ALTERED=open` the script answers "*Yes*"
+and goes on: the archive opens read-only, and `zed-add.sh` then fails saying
+that the "add files" button opens nothing. A change is committed when the tab
+closes, which every script does last.
 
 Two things the free edition does, which the scripts report as they are:
 
@@ -167,7 +169,10 @@ an archive is compared, byte for byte, with what went in.
 | `client-access-aes256` | the free edition refuses to change the accesses of an AES-256 archive, and still adds a file |
 | `alternate` | one AES-256 archive that goes back and forth through every command |
 
-It prints one line per check and exits with the number of failed ones. The
+It prints a line per action, `step` for one that prepares or changes an
+archive and `ok` for a check, something read back and compared with what was
+expected. The last line counts them apart, and the exit status is the number
+of failures, a step that failed included. The
 archives and one log per case stay in a directory of the host, named at the
 start, and what the client saw stays in `/work/campaign/<run>` in the
 container. `OXZED` names another binary than `target/release/oxzed`, and
