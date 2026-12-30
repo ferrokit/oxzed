@@ -6,7 +6,19 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html): the
 command line and the public interface of the library are what a version
 number speaks for.
 
-## Unreleased
+## 1.1.0 - 2026-12-30
+
+A security release: it corrects two flaws that let an archive modified
+without a password pass for an intact one, described in advisory
+[GHSA-rqgx-54m5-gr7r](https://github.com/ferrokit/oxzed/security/advisories/GHSA-rqgx-54m5-gr7r).
+Every user of 1.0.0 should upgrade.
+
+Three things behave differently from 1.0.0:
+
+- `extract` refuses an archive that has no seal key, which includes the
+  archives of the 2017 format, unless `--allow-unsealed` is given;
+- the commands that modify an archive refuse one whose seals do not hold;
+- `create` leaves the "created with" field out.
 
 ### Security
 

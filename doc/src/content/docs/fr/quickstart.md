@@ -20,8 +20,8 @@ Téléchargez l'archive de votre plateforme depuis la
 et placez le binaire `oxzed` dans un répertoire de votre `PATH` :
 
 ```sh
-tar -xzf oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz
-install -m 755 oxzed-1.0.0-x86_64-unknown-linux-musl/oxzed ~/.local/bin/
+tar -xzf oxzed-1.1.0-x86_64-unknown-linux-musl.tar.gz
+install -m 755 oxzed-1.1.0-x86_64-unknown-linux-musl/oxzed ~/.local/bin/
 ```
 
 Ou, avec Rust 1.98 ou plus récent installé, laissez Cargo le compiler :

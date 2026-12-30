@@ -19,8 +19,8 @@ Download the archive for your platform from the
 put the `oxzed` binary in a directory of your `PATH`:
 
 ```sh
-tar -xzf oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz
-install -m 755 oxzed-1.0.0-x86_64-unknown-linux-musl/oxzed ~/.local/bin/
+tar -xzf oxzed-1.1.0-x86_64-unknown-linux-musl.tar.gz
+install -m 755 oxzed-1.1.0-x86_64-unknown-linux-musl/oxzed ~/.local/bin/
 ```
 
 Or, with Rust 1.98 or later installed, let Cargo build it:

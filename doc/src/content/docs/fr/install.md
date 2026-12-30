@@ -26,8 +26,8 @@ Les binaires Linux sont liés statiquement : ils fonctionnent sur toute
 distribution.
 
 ```sh
-tar -xzf oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz
-install -m 755 oxzed-1.0.0-x86_64-unknown-linux-musl/oxzed ~/.local/bin/
+tar -xzf oxzed-1.1.0-x86_64-unknown-linux-musl.tar.gz
+install -m 755 oxzed-1.1.0-x86_64-unknown-linux-musl/oxzed ~/.local/bin/
 oxzed --version
 ```
 
@@ -65,7 +65,7 @@ Deux images sont publiées sur `ghcr.io`, chacune pour x86-64 et ARM 64 :
 | `ghcr.io/ferrokit/oxzed:<version>` | le binaire et rien d'autre | lancer une commande |
 | `ghcr.io/ferrokit/oxzed:<version>-alpine` | le binaire sur Alpine Linux, avec un shell | les tâches de CI qui exécutent un script dans l'image |
 
-`<version>` vaut `1.0.0`, ou `1.0` ou `1` pour suivre les versions
+`<version>` vaut `1.1.0`, ou `1.1` ou `1` pour suivre les versions
 correctives ou mineures ; `latest` et `alpine` désignent la dernière version
 de chaque image.
 
@@ -118,14 +118,14 @@ par les attestations d'artefacts de GitHub, et la
 
 ```sh
 # une archive : construite par le workflow de publication de ce dépôt ?
-gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo ferrokit/oxzed
+gh attestation verify oxzed-1.1.0-x86_64-unknown-linux-musl.tar.gz --repo ferrokit/oxzed
 
 # son SBOM signé
-gh attestation verify oxzed-1.0.0-x86_64-unknown-linux-musl.tar.gz --repo ferrokit/oxzed \
+gh attestation verify oxzed-1.1.0-x86_64-unknown-linux-musl.tar.gz --repo ferrokit/oxzed \
     --predicate-type https://cyclonedx.org/bom
 
 # une image
-gh attestation verify oci://ghcr.io/ferrokit/oxzed:1.0.0 --repo ferrokit/oxzed
+gh attestation verify oci://ghcr.io/ferrokit/oxzed:1.1.0 --repo ferrokit/oxzed
 ```
 
 La version publiée porte aussi le SBOM de chaque binaire sous forme de fichier
