@@ -150,7 +150,7 @@ menu of a file; the file lists the variables that move them (`ADD_X`,
 cargo build --release
 tools/zed-campaign.sh --list           # the cases
 tools/zed-campaign.sh                  # all of them
-tools/zed-campaign.sh oxzed-add client-rm
+tools/zed-campaign.sh oxzed-add altered
 ```
 
 `zed-campaign.sh` plays cases that confront the two tools, by calling the
@@ -167,6 +167,7 @@ an archive is compared, byte for byte, with what went in.
 | `client-add`, `client-rm` | oxzed reads an archive after the client modified it |
 | `client-add-user`, `client-passwd`, `client-rm-user` | oxzed opens it with the access the client added or changed, and refuses the one it removed |
 | `client-access-aes256` | the free edition refuses to change the accesses of an AES-256 archive, and still adds a file |
+| `altered` | one byte changed without a password: the client warns and opens read-only, oxzed warns and refuses to modify |
 | `alternate` | one AES-256 archive that goes back and forth through every command |
 
 It prints a line per action, `step` for one that prepares or changes an

@@ -43,7 +43,7 @@ P1='ChangeMe!'; P2='Second-Pw-2026'; PB='Bob-Pw-42'
 CASES="oxzed-create oxzed-create-aes256 oxzed-create-pbkdf2 oxzed-add oxzed-rm
 oxzed-add-user oxzed-passwd oxzed-rm-user
 client-create client-add client-rm client-add-user client-passwd client-rm-user
-client-access-aes256 alternate"
+client-access-aes256 altered alternate"
 
 if [ "${1:-}" = "--list" ]; then printf '%s\n' $CASES; exit 0; fi
 [ -x "$OXZED" ] || { echo "no oxzed binary at $OXZED: cargo build --release, or set OXZED" >&2; exit 1; }
@@ -274,6 +274,19 @@ case_client-access-aes256() {
     client "still adds a file to it" zed-add.sh a.zed - "$P1" "$BOX/in/e.txt"
     expect a.txt e.txt
     ox_reads a.zed - "$P1"
+}
+# One byte changed by someone who has no password: the last one of the file.
+case_altered() {
+    ox "create" "$P1\n" create -q -o "$D/a.zed" -l tester --password-stdin "$HOST/in/a.txt"
+    local size; size=$(wc -c < "$D/a.zed")
+    printf '\377' | dd of="$D/a.zed" bs=1 seek=$((size - 1)) conv=notrunc 2>> "$LOG"
+    client_verdict a.zed "$P1" "ALTERATION WARNING"
+    client_refuses "adds nothing to it" "altered" zed-add.sh a.zed - "$P1" "$BOX/in/e.txt"
+    cp "$D/a.zed" "$D/before.zed"
+    ox_refuses "add refuses it" "modified after it was last sealed" "$P1\n" add "$D/a.zed" --password-stdin "$HOST/in/e.txt"
+    if cmp -s "$D/a.zed" "$D/before.zed"; then ok "oxzed left the archive as it was"; else fail "oxzed changed the altered archive"; fi
+    local out; out=$(printf '%s\n' "$P1" | "$OXZED" extract "$D/a.zed" --dry-run --password-stdin 2>&1); printf '%s\n' "$out" >> "$LOG"
+    if grep -q "warning: .*modified after it was last sealed" <<< "$out"; then ok "oxzed extract warns"; else fail "oxzed extract does not warn"; fi
 }
 # One archive, AES-256 and SHA-256, that goes back and forth.
 case_alternate() {
