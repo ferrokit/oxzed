@@ -351,6 +351,30 @@ fn a_removed_seal_key_is_a_defect_and_the_files_are_refused() {
     assert_eq!(contents.content_seal, Verdict::Absent);
 }
 
+/// The seal stream is mostly filler after its 148 bytes. A byte changed there
+/// is a change to the file, which the root digest reports: the stream is
+/// still there, and saying it is missing would name the wrong defect.
+#[test]
+fn a_change_in_the_filler_of_the_seal_stream_is_a_root_digest_mismatch() {
+    let path = dir("filler").join("a.zed");
+    create(
+        &path,
+        "alice",
+        PASSWORD,
+        &[Input::new("n.txt", b"n".to_vec())],
+    )
+    .expect("creation");
+
+    let mut raw = std::fs::read(&path).expect("archive");
+    let at = oxzed::seals::find_payload(&raw).expect("seal stream");
+    raw[at + oxzed::seals::PAYLOAD_LEN + 4] ^= 1;
+    std::fs::write(&path, raw).expect("write");
+
+    let archive = Archive::open(&path).expect("open");
+    let unlocked = archive.unlock(None, PASSWORD).expect("unlock");
+    assert_eq!(unlocked.defects().expect("defects"), [Defect::RootDigest]);
+}
+
 /// `_ctlfile` takes no password to rewrite. An access that lost a field is
 /// not read as one whose field is empty: the archive is damaged, and that is
 /// said when it is opened, before any password is asked for.

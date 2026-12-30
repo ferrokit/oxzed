@@ -32,6 +32,11 @@ number speaks for.
   error only came at extraction, after the password. The official client
   refuses such an archive before it asks for one.
 
+### Fixed
+
+- A byte changed in the filler of the seal stream is reported as
+  `Defect::RootDigest`, not as a missing seal stream.
+
 ### Changed
 
 - `create` no longer writes the "created with" field, which the format makes

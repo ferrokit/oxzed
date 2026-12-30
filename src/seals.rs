@@ -410,8 +410,11 @@ const DATE_OFFSET: usize = 28;
 ///
 /// Extracts the stored value; [`root_digest`] computes what it should be.
 pub fn stream_root(seal_stream: &[u8]) -> Option<Vec<u8>> {
-    // 8-byte little-endian header, then TLV.
-    let payload = seal_stream.get(8..)?;
+    // 8-byte little-endian header, whose second word is the length of the
+    // TLV that follows. The rest of the stream is filler: a change in it is
+    // the root digest's to catch, not a reason to lose the stream.
+    let len = u32::from_le_bytes(seal_stream.get(4..8)?.try_into().ok()?) as usize;
+    let payload = seal_stream.get(8..8usize.checked_add(len)?)?;
     let tlv = Tlv::parse(payload).ok()?;
     let records = tlv.get_sub(T_RECORDS).ok()??;
     let params = records.get_sub(T_PARAMS).ok()??;
