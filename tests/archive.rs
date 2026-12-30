@@ -350,3 +350,30 @@ fn a_removed_seal_key_is_a_defect_and_the_files_are_refused() {
     assert_eq!(contents.stream_seal, Verdict::Absent);
     assert_eq!(contents.content_seal, Verdict::Absent);
 }
+
+/// `_ctlfile` takes no password to rewrite. An access that lost a field is
+/// not read as one whose field is empty: the archive is damaged, and that is
+/// said when it is opened, before any password is asked for.
+#[test]
+fn an_access_that_lost_a_field_is_a_damaged_archive() {
+    let path = dir("access").join("a.zed");
+    create(
+        &path,
+        "alice",
+        PASSWORD,
+        &[Input::new("n.txt", b"n".to_vec())],
+    )
+    .expect("creation");
+    tamper::rewrite_ctlfile(&path, |ctlfile| {
+        tamper::drop_from_accesses(ctlfile, tamper::PBE_SALT);
+    });
+
+    match Archive::open(&path) {
+        Err(Error::Damaged(why)) => assert!(why.contains("pbe_salt"), "{why}"),
+        other => panic!("the archive was not refused: {:?}", other.map(|_| ())),
+    }
+    assert!(matches!(
+        oxzed::read_metadata(&path),
+        Err(Error::Damaged(_))
+    ));
+}

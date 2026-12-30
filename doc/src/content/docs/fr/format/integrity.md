@@ -348,7 +348,7 @@ lequel le client traite une archive :
 
 | étape | défaut observé | message |
 |---|---|---|
-| 1. enveloppe du `_ctlfile`, liste d'accès | version `0100`, `login_md5` manquant | "*Invalid or unsupported encrypted data*", **avant** même que le mot de passe soit demandé |
+| 1. enveloppe du `_ctlfile`, liste d'accès | version `0100`, `login_md5` manquant, un accès dont les champs ne se lisent plus (un bit du `_ctlfile` stocké modifié), bloc `801c0600` retiré | "*Invalid or unsupported encrypted data*", **avant** même que le mot de passe soit demandé |
 | 2. vérification du mot de passe | mot de passe faux | accès refusé |
 | 3. contenu du `_ctlfile` | constantes `00f00200`/`00f10200` fausses | "*Invalid data*", juste **après** le mot de passe |
 | 4. **vérification des sceaux** | archive non originale | avertissement d'altération |

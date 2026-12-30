@@ -337,7 +337,7 @@ the client processes an archive:
 
 | step | observed defect | message |
 |---|---|---|
-| 1. `_ctlfile` envelope, access list | version `0100`, missing `login_md5` | "*Invalid or unsupported encrypted data*", **before** the password is even requested |
+| 1. `_ctlfile` envelope, access list | version `0100`, missing `login_md5`, an access whose fields no longer read (one bit of the stored `_ctlfile` changed), block `801c0600` removed | "*Invalid or unsupported encrypted data*", **before** the password is even requested |
 | 2. password check | wrong password | access refused |
 | 3. `_ctlfile` content | wrong `00f00200`/`00f10200` constants | "*Invalid data*", right **after** the password |
 | 4. **seal check** | non-original archive | alteration warning |

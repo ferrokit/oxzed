@@ -391,6 +391,7 @@ jamais confondu avec une archive endommagée :
 | `... already exists; use --overwrite to replace it` | `extract` remplacerait un fichier, ou `create` sa sortie |
 | `... is one of the files to encrypt ...` / `... cannot be added to itself` | l'archive a été nommée parmi ses propres entrées |
 | `failed to fill whole buffer` | l'archive est tronquée |
+| `damaged archive: an access has no ...` | un accès du `_ctlfile` a perdu l'un de ses champs : toutes les commandes refusent l'archive, `list` comprise, avant de demander un mot de passe, comme le client officiel |
 | `malformed TLV structure`, `damaged archive: ...`, `stream ... missing from the container`, `zlib decompression: ...`, `N bytes decrypted, M declared by the catalog` | l'archive est endommagée ; `list` peut encore montrer ce qu'elle contenait |
 | `the command completed, but its output could not be written` | la sortie standard a échoué, un disque plein par exemple ; le travail lui-même a été fait |
 | `"..." cannot be stored in an archive: ...` | `create` ou `add` a reçu un fichier dont le nom ne pourrait pas être extrait ensuite |

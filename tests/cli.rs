@@ -540,6 +540,25 @@ fn extract_refuses_an_archive_without_its_seal_key_unless_asked() {
     assert_eq!(std::fs::read(dest.join("note.txt")).expect("file"), content);
 }
 
+/// An access that lost a field makes a damaged archive, which `list` says
+/// without asking for a password, as the official client does.
+#[test]
+fn list_refuses_an_archive_whose_access_lost_a_field() {
+    let d = dir("access-field");
+    let (archive, _, _) = sealed_archive(&d);
+    tamper::rewrite_ctlfile(&archive, |ctlfile| {
+        tamper::drop_from_accesses(ctlfile, tamper::PBE_SALT);
+    });
+
+    let out = oxzed(&["list", archive.to_str().expect("path")]);
+    assert!(!out.status.success(), "{}", text(&out.stdout));
+    assert!(
+        text(&out.stderr).contains("damaged archive: an access has no pbe_salt"),
+        "{}",
+        text(&out.stderr)
+    );
+}
+
 /// A modification follows a symbolic link, keeps a read-only archive as it
 /// is, and leaves nothing behind.
 #[cfg(unix)]

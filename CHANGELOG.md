@@ -27,6 +27,10 @@ number speaks for.
   `Error::SealMismatch` when a file's stream does not match its seal, without
   touching the file. An archive without a seal stream, which they used to
   modify, is refused too.
+- An access that lost one of its fields makes a damaged archive, refused when
+  it is opened: `list` used to show it as if the field were empty, and the
+  error only came at extraction, after the password. The official client
+  refuses such an archive before it asks for one.
 
 ### Changed
 

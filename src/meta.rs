@@ -547,6 +547,19 @@ pub fn parse(ctlfile: &[u8], catalog: &[u8], property_names: Vec<String>) -> Res
     })
 }
 
+/// A field an access cannot do without, or the error that says which.
+///
+/// A field that is missing is not read as an empty one: the `_ctlfile` takes
+/// no password to rewrite, and an access with no salt or no wrapped key is
+/// not one the archive was created with. The official client refuses such an
+/// archive before it asks for a password.
+fn required<'a>(u: &'a Tlv, tag: Tag, name: &'static str) -> Result<&'a [u8]> {
+    match u.get(tag) {
+        Some(v) if !v.is_empty() => Ok(v),
+        _ => Err(Error::Damaged(format!("an access has no {name}"))),
+    }
+}
+
 fn parse_access(u: &Tlv, by_password: bool) -> Result<Access> {
     let priv1 = u.get(T_PRIV1).and_then(|v| v.first().copied());
     let priv2 = u.get(T_PRIV2).map(|v| as_u32("priv2", v)).transpose()?;
@@ -557,23 +570,17 @@ fn parse_access(u: &Tlv, by_password: bool) -> Result<Access> {
             .map(|v| as_u32("pkcs12_hashfunc", v))
             .transpose()?;
         AccessKind::Password {
-            pbe_iter: u
-                .get(T_PBE_ITER)
-                .map(|v| as_u32("pbe_iter", v))
-                .transpose()?,
-            pba_iter: u
-                .get(T_PBA_ITER)
-                .map(|v| as_u32("pba_iter", v))
-                .transpose()?,
+            pbe_iter: Some(as_u32("pbe_iter", required(u, T_PBE_ITER, "pbe_iter")?)?),
+            pba_iter: Some(as_u32("pba_iter", required(u, T_PBA_ITER, "pba_iter")?)?),
             hashfunc_code: code,
             hashfunc: code.and_then(Derivation::from_code),
-            pbe_salt: u.get(T_PBE_SALT).unwrap_or_default().to_vec(),
-            pba_salt: u.get(T_PBA_SALT).unwrap_or_default().to_vec(),
-            pba_checksum: u.get(T_PBA_CHECKSUM).unwrap_or_default().to_vec(),
+            pbe_salt: required(u, T_PBE_SALT, "pbe_salt")?.to_vec(),
+            pba_salt: required(u, T_PBA_SALT, "pba_salt")?.to_vec(),
+            pba_checksum: required(u, T_PBA_CHECKSUM, "pba_checksum")?.to_vec(),
         }
     } else {
         AccessKind::Rsa {
-            certificate: u.get(T_CERTIFICATE).unwrap_or_default().to_vec(),
+            certificate: required(u, T_CERTIFICATE, "certificate")?.to_vec(),
         }
     };
 
@@ -583,7 +590,7 @@ fn parse_access(u: &Tlv, by_password: bool) -> Result<Access> {
         is_admin: priv1 == Some(1) || priv2 == Some(2),
         is_mandatory: priv2 == Some(5),
         creation_time: u.get(T_USER_CREATIONTIME).and_then(filetime_to_unix),
-        files_key_ciphertext: u.get(T_FILES_KEY_CIPHERTEXT).unwrap_or_default().to_vec(),
+        files_key_ciphertext: required(u, T_FILES_KEY_CIPHERTEXT, "files_key_ciphertext")?.to_vec(),
     })
 }
 

@@ -71,3 +71,20 @@ pub(crate) fn rewrite(path: &Path, change: impl FnOnce(&mut Tlv, &mut Tlv)) {
 
 /// The block that holds the wrapped seal key.
 pub(crate) const SEAL_KEY_BLOCK: oxzed::tlv::Tag = oxzed::tlv::Tag::new([0x80, 0x1c, 0x06, 0x00]);
+
+/// The list of accesses, and the salt a password access derives its key with.
+const ACCESS_LIST: oxzed::tlv::Tag = oxzed::tlv::Tag::new([0x80, 0x14, 0x06, 0x00]);
+pub(crate) const PBE_SALT: oxzed::tlv::Tag = oxzed::tlv::Tag::new([0x80, 0x76, 0x05, 0x00]);
+
+/// Takes the field `tag` out of every access of a `_ctlfile`.
+pub(crate) fn drop_from_accesses(ctlfile: &mut Tlv, tag: oxzed::tlv::Tag) {
+    for list in ctlfile.fields.iter_mut().filter(|f| f.tag == ACCESS_LIST) {
+        let mut accesses = Tlv::parse(&list.value).expect("accesses");
+        for access in &mut accesses.fields {
+            let mut fields = Tlv::parse(&access.value).expect("access");
+            fields.fields.retain(|f| f.tag != tag);
+            access.value = fields.encode();
+        }
+        list.value = accesses.encode();
+    }
+}

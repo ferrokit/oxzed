@@ -377,6 +377,7 @@ with a damaged archive:
 | `... already exists; use --overwrite to replace it` | `extract` would replace a file, or `create` its output |
 | `... is one of the files to encrypt ...` / `... cannot be added to itself` | the archive was named among its own inputs |
 | `failed to fill whole buffer` | the archive is truncated |
+| `damaged archive: an access has no ...` | an access of `_ctlfile` lost one of its fields: every command refuses the archive, `list` included, before any password is asked, as the official client does |
 | `malformed TLV structure`, `damaged archive: ...`, `stream ... missing from the container`, `zlib decompression: ...`, `N bytes decrypted, M declared by the catalog` | the archive is damaged; `list` may still show what it held |
 | `the command completed, but its output could not be written` | standard output failed, a full disk for instance; the work itself was done |
 | `"..." cannot be stored in an archive: ...` | `create` or `add` was given a file whose name could not be extracted again |
