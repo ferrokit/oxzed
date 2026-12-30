@@ -124,7 +124,7 @@ Exemple, sur une archive aux répertoires imbriqués :
 ```
 Archive
   original name       : (none)
-  created with        : {00000014-A810-3CA8-8868-36F59DEFD14D}
+  created with        : {00000014-A810-3CA8-8868-36F59DEFD14D} (ZEDFREE 2025.1)
   created on          : 2026-10-06 18:53:31Z
   encryption          : AES-CBC-CTS / AES-128 bits
   global IV           : 672ce9dcbfdaa45270e4950653694341
@@ -148,7 +148,7 @@ Ce que signifient les lignes les moins évidentes :
 | ligne | signification |
 |---|---|
 | `original name` | le nom sous lequel l'archive a été créée ; le client actuel écrit `(none)` |
-| `created with` | un identifiant du produit qui a créé l'archive ; oxzed écrit celui que ZED! FREE écrit |
+| `created with` | l'identifiant de l'application qui a créé l'archive, suivi du nom que le client officiel affiche pour lui dans sa fenêtre Propriétés quand il le connaît ; `(not recorded)` sur une archive qui n'en porte pas, ce qu'écrit oxzed sauf si `create` reçoit `--created-with`. La [page du format](/fr/format/tlv/#lidentifiant-de-lapplication) liste les identifiants |
 | `global IV` | une valeur aléatoire de l'archive, dont est dérivé l'[IV](/fr/format/encryption/) propre à chaque fichier ; ce n'est pas un secret |
 | `[admin]` | le compte avec lequel l'archive a été créée. Un compte ajouté plus tard ne le porte pas |
 | `[mandatory]` | un compte que la politique de l'archive interdit de retirer |
@@ -233,6 +233,7 @@ oxzed create -o archive.zed data.bin --key-size 256
 | `-l`, `--login <LOGIN>` | nom de l'accès par mot de passe ; par défaut `user` |
 | `--key-size <128\|256>` | taille de la clé AES ; par défaut 128 |
 | `--kdf <pkcs12-sha256\|pbkdf2-sha512>` | dérivation du mot de passe ; la valeur par défaut, `pkcs12-sha256`, est ce que le client 2025 écrit et que celui de 2026 lit encore, `pbkdf2-sha512` est ce que le client 2026 écrit |
+| `--created-with <TEXTE>` | texte du champ qui nomme l'application d'où vient une archive. Non écrit par défaut : le client officiel affiche alors « Not available » comme créateur. Avec un texte qu'il ne reconnaît pas, sa fenêtre Propriétés laisse vides le créateur, la date et le chiffrement ; l'archive s'ouvre dans les deux cas |
 | `--template <ARCHIVE>` | copie le jeu de propriétés auxiliaire d'une archive **écrite par le client officiel** (celles d'oxzed n'en ont pas, sauf si elles ont été faites avec `--template`), afin que les six [condensés de sceau](/fr/format/integrity/) soient émis plutôt que quatre ; inutile pour que le client accepte l'archive |
 | `--password-stdin` | lit le mot de passe sur l'entrée standard |
 

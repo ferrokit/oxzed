@@ -362,6 +362,7 @@ pub struct Options {
     template: Option<Template>,
     overwrite: bool,
     unchecked_names: bool,
+    created_with: Option<String>,
 }
 
 impl Options {
@@ -376,6 +377,7 @@ impl Options {
             template: None,
             overwrite: true,
             unchecked_names: false,
+            created_with: None,
         }
     }
 
@@ -417,6 +419,22 @@ impl Options {
     #[must_use]
     pub fn overwrite(mut self, overwrite: bool) -> Self {
         self.overwrite = overwrite;
+        self
+    }
+
+    /// The text of `archive_createdwith`, the field that names the
+    /// application an archive comes from.
+    ///
+    /// By default the field is not written, which the format allows: oxzed is
+    /// none of the products the official client knows, and that client then
+    /// shows "Not available" for the creator. A text it does not recognise
+    /// makes its Properties window leave the creator, the creation date and
+    /// the encryption blank; the archive opens all the same.
+    /// [`application_name`](crate::meta::application_name) tells how the
+    /// client reads an identifier.
+    #[must_use]
+    pub fn created_with(mut self, identifier: impl Into<String>) -> Self {
+        self.created_with = Some(identifier.into());
         self
     }
 
@@ -515,10 +533,11 @@ pub fn create_with(
     ));
 
     let mut extra = Vec::new();
-    extra.extend(field(
-        T_ARCHIVE_CREATEDWITH,
-        &utf16("{00000014-A810-3CA8-8868-36F59DEFD14D}"),
-    ));
+    // Optional in the specification, and left out unless the caller names
+    // an application: oxzed is not one of the publisher's products.
+    if let Some(identifier) = &opts.created_with {
+        extra.extend(field(T_ARCHIVE_CREATEDWITH, &utf16(identifier)));
+    }
     extra.extend(field(T_ARCHIVE_CREATIONTIME, &filetime(now)));
     // Two constants, not checksums: two archives created independently by the
     // oracle carry exactly the same values.

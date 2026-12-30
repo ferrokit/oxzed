@@ -6,6 +6,23 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html): the
 command line and the public interface of the library are what a version
 number speaks for.
 
+## Unreleased
+
+### Changed
+
+- `create` no longer writes the "created with" field, which the format makes
+  optional. It used to carry the identifier of ZED! FREE 2025.1.14, and the
+  official client therefore named that product as the creator of an archive
+  it had not written. The client now shows "Not available" there, and opens
+  the archive as before.
+
+### Added
+
+- `create --created-with <TEXT>`, and `Options::created_with` in the library,
+  to write the field.
+- `list` prints, after the identifier, the name the official client shows for
+  it; `oxzed::meta::application_name` gives that reading.
+
 ## 1.0.0 - 2026-12-29
 
 The first release.

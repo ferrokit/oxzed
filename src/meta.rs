@@ -183,6 +183,86 @@ impl Entry {
     }
 }
 
+/// The products the official client names for the third group of an
+/// application identifier. See the documentation's page on the property
+/// streams for how the table was established.
+const PRODUCTS: &[(u16, &str)] = &[
+    (0x2CA8, "ZEDPRO"),
+    (0x3CA8, "ZEDFREE"),
+    (0x4CA8, "ZONECENTRAL"),
+    (0x5CA8, "ZED! LIMITED EDITION"),
+    (0x6CA8, "ZoneExpress!"),
+    (0x7CA8, "ZED!"),
+    (0x8CA8, "ZEDMAIL"),
+    (0xECA8, "ORIZON"),
+    (0xFCA8, "ZONEPOINT"),
+    (0x4DA8, "CRYHOD"),
+    (0x5DA8, "CRYHOD TO GO"),
+    (0x5EA8, "ZedMail Reader Plugin for OWA"),
+];
+
+/// `g` when it is `len` hexadecimal digits.
+fn hex(g: &str, len: usize) -> Option<&str> {
+    (g.len() == len && g.bytes().all(|b| b.is_ascii_hexdigit())).then_some(g)
+}
+
+/// How the official client reads an `archive_createdwith` identifier: the
+/// product, its edition and its version, as on the "Created by" line of the
+/// client's Properties window. `None` for a text the client does not
+/// recognise, which it shows as a blank line.
+///
+/// ```
+/// use oxzed::meta::application_name;
+///
+/// assert_eq!(
+///     application_name("{00000006-B030-3CA8-8868-36F59DEFD14D}").as_deref(),
+///     Some("ZEDFREE 2026.3")
+/// );
+/// assert_eq!(
+///     application_name("{00000188-1000-3CA8-8868-36F59DEFD14D}").as_deref(),
+///     Some("ZEDFREE 1.0.188")
+/// );
+/// assert_eq!(application_name("oxzed"), None);
+/// ```
+#[must_use]
+pub fn application_name(identifier: &str) -> Option<String> {
+    let inner = identifier.strip_prefix('{')?.strip_suffix('}')?;
+    let groups: Vec<&str> = inner.split('-').collect();
+    let [build, version, product, fourth, tail] = groups.as_slice() else {
+        return None;
+    };
+    let build = hex(build, 8)?;
+    let version = u16::from_str_radix(hex(version, 4)?, 16).ok()?;
+    let product = u16::from_str_radix(hex(product, 4)?, 16).ok()?;
+    hex(fourth, 4)?;
+    if !tail.eq_ignore_ascii_case("36F59DEFD14D") {
+        return None;
+    }
+
+    let product = PRODUCTS.iter().find(|(code, _)| *code == product)?.1;
+    let edition = match version & 0xf {
+        0 | 1 => "",
+        2 | 3 => " PRO",
+        4 | 5 => " SERVER EDITION",
+        6 | 7 => " GUEST",
+        0xc | 0xe => " TRIAL",
+        0xd | 0xf => " LIMITED EDITION",
+        _ => return None,
+    };
+
+    let version = if version >> 11 >= 16 {
+        // A year counted from 2004, then the release within the year.
+        format!("{}.{}", 2004 + (version >> 11), (version >> 4) & 0x7f)
+    } else {
+        // Major, minor, then the build: the last four digits of the first
+        // group, read as a decimal number.
+        let digits = &build[4..];
+        let build = digits.parse::<u32>().unwrap_or(0);
+        format!("{}.{}.{}", version >> 12, (version >> 4) & 0xff, build)
+    };
+    Some(format!("{product}{edition} {version}"))
+}
+
 /// Name of the stream of the file with this identifier, as
 /// [`Entry::stream_name`] describes it.
 pub(crate) fn stream_name(file_id: &[u8; 16]) -> String {
