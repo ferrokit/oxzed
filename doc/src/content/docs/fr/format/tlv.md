@@ -88,12 +88,87 @@ des champs place `encryption_mode` avant `encryption_strength`.
 | `00c80200` | | `d687e9dc` en 2025.1.14, `148a446c` en 2026.3.6 | constante par version du client |
 | `00c90200` | | `0x678` (1656) en 2025.1.14, `0xc09` (3081) en 2026.3.6 | constante par version du client |
 
-`archive_createdwith` vaut `{00000014-A810-3CA8-8868-36F59DEFD14D}` sur les
-archives de ZED! FREE 2025.1.14 et `{00000006-B030-3CA8-8868-36F59DEFD14D}` sur
-celles de ZED! FREE 2026.3.6. La spécification cite
-`{00000188-1000-3CA8-8868-36F59DEFD14D}` pour ZED! Free 1.0.188. La partie
-finale `-8868-36F59DEFD14D` est commune ; le premier groupe semble porter le
-numéro de build.
+#### L'identifiant de l'application
+
+`archive_createdwith` est un texte en forme de GUID. Le client affiche ce qu'il
+y lit sur la ligne « Created by » de sa fenêtre Propriétés, sous la forme d'un
+nom de produit et d'une version. La structure ci-dessous vient des identifiants
+publiés et d'archives qui ne diffèrent que par ce champ, ouvertes dans
+ZED! FREE 2026.3.6.
+
+| groupe | exemple | contenu |
+|---|---|---|
+| 1 | `00000014` | le numéro de build, écrit en chiffres décimaux |
+| 2, sauf le dernier chiffre | `A81` | la version, selon l'un de deux codages, voir ci-dessous |
+| 2, dernier chiffre | `0` | l'édition |
+| 3 | `3CA8` | le produit |
+| 4 | `8868` | non lu par le client ; `8868` dans tous les identifiants publiés |
+| 5 | `36F59DEFD14D` | constant ; toute autre valeur n'est pas reconnue |
+
+**Version.** Quand les cinq premiers bits du groupe 2 valent 16 ou plus, ils
+donnent une année comptée depuis 2004, et les sept bits suivants le numéro de
+la version dans l'année : `A81` se lit 2025.1, `B03` se lit 2026.3. Le build
+n'est alors pas affiché. En dessous de 16, le premier chiffre hexadécimal est
+la version majeure et les deux suivants la mineure, puis vient le build : `100`
+avec le build `188` se lit 1.0.188.
+
+**Édition**, dernier chiffre du groupe 2 :
+
+| chiffre | affiché après le nom du produit |
+|---|---|
+| `0`, `1` | rien |
+| `2`, `3` | `PRO` |
+| `4`, `5` | `SERVER EDITION` |
+| `6`, `7` | `GUEST` |
+| `8` à `B` | non reconnu |
+| `C`, `E` | `TRIAL` |
+| `D`, `F` | `LIMITED EDITION` |
+
+**Produit**, groupe 3 :
+
+| groupe 3 | nom affiché |
+|---|---|
+| `2CA8` | ZEDPRO |
+| `3CA8` | ZEDFREE |
+| `4CA8` | ZONECENTRAL |
+| `5CA8` | ZED! LIMITED EDITION |
+| `6CA8` | ZoneExpress! |
+| `7CA8` | ZED! |
+| `8CA8` | ZEDMAIL |
+| `ECA8` | ORIZON |
+| `FCA8` | ZONEPOINT |
+| `4DA8` | CRYHOD |
+| `5DA8` | CRYHOD TO GO |
+| `5EA8` | ZedMail Reader Plugin for OWA |
+
+Aucune autre valeur des deux premiers chiffres n'est reconnue : les 256 ont
+été essayées. Les deux derniers, `A8` dans tous les identifiants publiés,
+n'ont été modifiés que trois fois, sans qu'aucune valeur soit reconnue.
+
+**Identifiants vus dans des archives ou publiés comme tels :**
+
+| identifiant | écrit par | source |
+|---|---|---|
+| `{00000188-1000-3CA8-8868-36F59DEFD14D}` | Zed! Free 1.0.188 | la spécification de 2017 |
+| `{00000018-A040-3CA8-8868-36F59DEFD14D}` | ZED! Free 2024.4 | [go-fde/zed](/fr/sources/#autres-travaux-publiés) |
+| `{00000014-A810-3CA8-8868-36F59DEFD14D}` | ZED! FREE 2025.1.14 | ses archives |
+| `{00000006-B030-3CA8-8868-36F59DEFD14D}` | ZED! FREE 2026.3.6 | ses archives, et go-fde/zed |
+
+**Ce que le client en fait.** Aucune valeur ne change l'ouverture de
+l'archive : toutes celles essayées ont été acceptées sans message. Seule la
+fenêtre Propriétés diffère.
+
+| valeur | « Created by » | date de création et chiffrement |
+|---|---|---|
+| un identifiant reconnu | produit, édition et version | affichés |
+| vide, ou champ absent | `Not available` | affichés |
+| toute autre valeur | vide | vides |
+
+Le client conserve le champ tel qu'il l'a trouvé quand il modifie une archive.
+
+oxzed n'écrit pas ce champ, sauf si `create` reçoit `--created-with` : il n'est
+aucun de ces produits. `oxzed list` affiche le champ avec le nom ci-dessus
+quand l'identifiant est de ceux que le client connaît.
 
 ### `accesslist`
 

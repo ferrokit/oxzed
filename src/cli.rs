@@ -124,6 +124,16 @@ pub(crate) enum Command {
         #[arg(long, value_enum, default_value_t = KdfArg::Pkcs12Sha256)]
         kdf: KdfArg,
 
+        /// Text of the "created with" field, which names the application an
+        /// archive comes from.
+        ///
+        /// Not written by default: the official client then shows "Not
+        /// available" as the creator. With a text it does not recognise, its
+        /// Properties window leaves the creator, the date and the encryption
+        /// blank. The archive opens either way.
+        #[arg(long, value_name = "TEXT")]
+        created_with: Option<String>,
+
         /// Reference archive to copy the auxiliary property set from.
         ///
         /// 2025 archives carry a watermark property set (`CONTENTS` and

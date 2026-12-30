@@ -164,6 +164,7 @@ fn run() -> Result<()> {
             login,
             key_size,
             kdf,
+            created_with,
             template,
             password,
         } => {
@@ -183,6 +184,7 @@ fn run() -> Result<()> {
                 &login,
                 size,
                 derivation,
+                created_with.as_deref(),
                 template.as_deref(),
                 &password,
             )
@@ -228,6 +230,7 @@ fn create(
     login: &str,
     key_size: oxzed::create::KeySize,
     derivation: oxzed::crypto::Derivation,
+    created_with: Option<&str>,
     template: Option<&Path>,
     password_src: &cli::PasswordSource,
 ) -> Result<()> {
@@ -278,6 +281,9 @@ fn create(
         .overwrite(overwrite);
     if let Some(template) = template {
         opts = opts.template(template);
+    }
+    if let Some(identifier) = created_with {
+        opts = opts.created_with(identifier);
     }
     oxzed::create::create_with(output, &password, &inputs, &opts)
         .with_context(|| format!("creating {}", output.display()))?;
@@ -711,8 +717,15 @@ fn print_archive(m: &Metadata) {
     if let Some(name) = &m.global.archive_pathname {
         out!("  original name       : {}", printable(name));
     }
-    if let Some(app) = &m.extra.created_with {
-        out!("  created with        : {}", printable(app));
+    // What the official client shows on the "Created by" line of its
+    // Properties window: a name for an identifier it knows, "Not available"
+    // without one, nothing for any other text.
+    match m.extra.created_with.as_deref() {
+        None | Some("") => out!("  created with        : (not recorded)"),
+        Some(app) => match oxzed::meta::application_name(app) {
+            Some(name) => out!("  created with        : {} ({})", printable(app), name),
+            None => out!("  created with        : {}", printable(app)),
+        },
     }
     if let Some(t) = m.extra.creation_time {
         out!("  created on          : {}", fmt_time(t));

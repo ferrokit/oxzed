@@ -86,12 +86,86 @@ order puts `encryption_mode` before `encryption_strength`.
 | `00c80200` | | `d687e9dc` in 2025.1.14, `148a446c` in 2026.3.6 | constant per client version |
 | `00c90200` | | `0x678` (1656) in 2025.1.14, `0xc09` (3081) in 2026.3.6 | constant per client version |
 
-`archive_createdwith` is `{00000014-A810-3CA8-8868-36F59DEFD14D}` on archives
-from ZED! FREE 2025.1.14 and `{00000006-B030-3CA8-8868-36F59DEFD14D}` on those
-from ZED! FREE 2026.3.6. The specification quotes
-`{00000188-1000-3CA8-8868-36F59DEFD14D}` for ZED! Free 1.0.188. The trailing
-part `-8868-36F59DEFD14D` is shared; the first group seems to carry the build
-number.
+#### The application identifier
+
+`archive_createdwith` is a text shaped like a GUID. The client shows what it
+reads there on the "Created by" line of its Properties window, as a product
+name and a version. The layout below comes from the identifiers that are
+published and from archives that differ by this field alone, opened in
+ZED! FREE 2026.3.6.
+
+| group | example | carries |
+|---|---|---|
+| 1 | `00000014` | the build number, written in decimal digits |
+| 2, all but the last digit | `A81` | the version, in one of two layouts, see below |
+| 2, last digit | `0` | the edition |
+| 3 | `3CA8` | the product |
+| 4 | `8868` | not read by the client; `8868` in every published identifier |
+| 5 | `36F59DEFD14D` | constant; any other value is not recognised |
+
+**Version.** When the first five bits of group 2 are 16 or more, they are a
+year counted from 2004 and the next seven bits are the release within that
+year: `A81` is 2025.1, `B03` is 2026.3. The build is then not shown. Below 16,
+the first hexadecimal digit is the major version and the next two the minor,
+and the build follows: `100` with build `188` reads 1.0.188.
+
+**Edition**, last digit of group 2:
+
+| digit | shown after the product name |
+|---|---|
+| `0`, `1` | nothing |
+| `2`, `3` | `PRO` |
+| `4`, `5` | `SERVER EDITION` |
+| `6`, `7` | `GUEST` |
+| `8` to `B` | not recognised |
+| `C`, `E` | `TRIAL` |
+| `D`, `F` | `LIMITED EDITION` |
+
+**Product**, group 3:
+
+| group 3 | name shown |
+|---|---|
+| `2CA8` | ZEDPRO |
+| `3CA8` | ZEDFREE |
+| `4CA8` | ZONECENTRAL |
+| `5CA8` | ZED! LIMITED EDITION |
+| `6CA8` | ZoneExpress! |
+| `7CA8` | ZED! |
+| `8CA8` | ZEDMAIL |
+| `ECA8` | ORIZON |
+| `FCA8` | ZONEPOINT |
+| `4DA8` | CRYHOD |
+| `5DA8` | CRYHOD TO GO |
+| `5EA8` | ZedMail Reader Plugin for OWA |
+
+No other value of the first two digits is recognised: all 256 were tried.
+The last two, `A8` in every published identifier, were varied three times
+only, none of them recognised.
+
+**Identifiers seen in archives or published as such:**
+
+| identifier | written by | source |
+|---|---|---|
+| `{00000188-1000-3CA8-8868-36F59DEFD14D}` | Zed! Free 1.0.188 | the 2017 specification |
+| `{00000018-A040-3CA8-8868-36F59DEFD14D}` | ZED! Free 2024.4 | [go-fde/zed](/sources/#other-published-work) |
+| `{00000014-A810-3CA8-8868-36F59DEFD14D}` | ZED! FREE 2025.1.14 | its archives |
+| `{00000006-B030-3CA8-8868-36F59DEFD14D}` | ZED! FREE 2026.3.6 | its archives, and go-fde/zed |
+
+**What the client does with it.** No value changes whether the archive opens:
+every one tried was accepted without a message. Only the Properties window
+differs.
+
+| value | "Created by" | creation date and encryption |
+|---|---|---|
+| a recognised identifier | product, edition and version | shown |
+| empty, or the field absent | `Not available` | shown |
+| anything else | blank | blank |
+
+The client keeps the field as it found it when it modifies an archive.
+
+oxzed leaves the field out unless `create` is given `--created-with`: it is
+none of these products. `oxzed list` prints the field with the name above when
+the identifier is one the client knows.
 
 ### `accesslist`
 

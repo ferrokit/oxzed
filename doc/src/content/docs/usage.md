@@ -119,7 +119,7 @@ Example, on an archive with nested directories:
 ```
 Archive
   original name       : (none)
-  created with        : {00000014-A810-3CA8-8868-36F59DEFD14D}
+  created with        : {00000014-A810-3CA8-8868-36F59DEFD14D} (ZEDFREE 2025.1)
   created on          : 2026-10-06 18:53:31Z
   encryption          : AES-CBC-CTS / AES-128 bits
   global IV           : 672ce9dcbfdaa45270e4950653694341
@@ -143,7 +143,7 @@ What the less obvious lines mean:
 | line | meaning |
 |---|---|
 | `original name` | the name the archive was created under; the current client writes `(none)` |
-| `created with` | an identifier of the product that created the archive; oxzed writes the one ZED! FREE writes |
+| `created with` | the identifier of the application that created the archive, followed by the name the official client shows for it in its Properties window when it knows it; `(not recorded)` on an archive without one, which is what oxzed writes unless `create` is given `--created-with`. The [format page](/format/tlv/#the-application-identifier) lists the identifiers |
 | `global IV` | a random value of the archive, from which each file's own [IV](/format/encryption/) is derived; not a secret |
 | `[admin]` | the account the archive was created with. An account added later does not carry it |
 | `[mandatory]` | an account the archive's policy forbids removing |
@@ -225,6 +225,7 @@ oxzed create -o archive.zed data.bin --key-size 256
 | `-l`, `--login <LOGIN>` | name of the password access entry; default `user` |
 | `--key-size <128\|256>` | AES key size; default 128 |
 | `--kdf <pkcs12-sha256\|pbkdf2-sha512>` | password derivation; the default, `pkcs12-sha256`, is what the 2025 client writes and the 2026 one still reads, `pbkdf2-sha512` is what the 2026 client writes |
+| `--created-with <TEXT>` | text of the field that names the application an archive comes from. Not written by default: the official client then shows "Not available" as the creator. With a text it does not recognise, its Properties window leaves the creator, the date and the encryption blank; the archive opens either way |
 | `--template <ARCHIVE>` | copies the auxiliary property set from an archive **the official client wrote** (oxzed's own have none, unless made with `--template`), so that all six [seal digests](/format/integrity/) are emitted rather than four; not needed for the client to accept the archive |
 | `--password-stdin` | reads the password from standard input |
 
