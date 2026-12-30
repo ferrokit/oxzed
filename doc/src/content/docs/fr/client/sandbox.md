@@ -20,12 +20,14 @@ Linux 9 pour le `.rpm`. Il crée le conteneur `zedrecon`, installe Qt, la pile
 graphique, l'accessibilité et le client, puis reconstruit le conteneur à partir
 de son propre instantané avec `--network none`, et affiche un état final.
 
-Trois scripts pilotent ensuite le client ; `tools/README.md` les décrit :
+Des scripts pilotent ensuite le client ; `tools/README.md` les décrit :
 
 | script | rôle |
 |---|---|
 | `tools/zed-open.sh` | ouvre une archive dans le client et affiche son verdict : acceptée sans message, avertissement d'altération, ou refusée |
 | `tools/zed-create.sh` | crée une archive par l'interface du client |
+| `tools/zed-add.sh`, `zed-rm.sh`, `zed-extract.sh`, `zed-info.sh`, `zed-add-user.sh`, `zed-rm-user.sh`, `zed-passwd.sh` | font dans le client ce que fait la commande oxzed du même nom : un script par commande |
+| `tools/zed-campaign.sh` | joue un ensemble de cas qui confrontent oxzed au client, en appelant ces scripts |
 | `tools/zed_drive.py` | lit et clique les widgets du client, voir [le pilote](#le-pilote) |
 
 ## La pile

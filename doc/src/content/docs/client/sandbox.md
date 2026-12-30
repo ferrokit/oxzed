@@ -21,12 +21,14 @@ Qt, the graphical stack, accessibility and the client, then rebuilds the
 container from its own snapshot with `--network none`, and prints a final
 status.
 
-Three scripts then drive the client; `tools/README.md` describes them:
+Scripts then drive the client; `tools/README.md` describes them:
 
 | script | role |
 |---|---|
 | `tools/zed-open.sh` | opens an archive in the client and prints its verdict: accepted silently, alteration warning, or refused |
 | `tools/zed-create.sh` | creates an archive through the client's interface |
+| `tools/zed-add.sh`, `zed-rm.sh`, `zed-extract.sh`, `zed-info.sh`, `zed-add-user.sh`, `zed-rm-user.sh`, `zed-passwd.sh` | do in the client what the oxzed command of the same name does: one script per command |
+| `tools/zed-campaign.sh` | plays a set of cases that confront oxzed with the client, by calling these scripts |
 | `tools/zed_drive.py` | reads and clicks the client's widgets, see [the driver](#the-driver) |
 
 ## The stack
