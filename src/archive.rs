@@ -102,7 +102,8 @@ impl Archive {
     pub fn unlock(&self, login: Option<&str>, password: &str) -> Result<Unlocked> {
         let key = extract::unlock(&self.meta, login, password)?;
         let mut container = Container::open(&self.path)?;
-        // Absent from archives that predate the seals: nothing to check then.
+        // Absent from archives that predate the seals, and from those it was
+        // removed from: `defects` and the checked readings say so.
         let seal_key = seals::archive_seal_key(&mut container, &key)?;
         Ok(Unlocked {
             archive: self.clone(),
@@ -148,8 +149,11 @@ impl Unlocked {
     }
 
     /// What, in the archive as a whole, does not match its seals. Empty when
-    /// everything holds, and for an archive of the 2017 format, which has no
-    /// seal at all.
+    /// everything holds.
+    ///
+    /// An archive without a seal key answers [`Defect::NoSealKey`] alone:
+    /// none of its seals can be checked. That is an archive of the 2017
+    /// format, and also one the key was removed from, which anyone can do.
     ///
     /// This is the check behind the official client's alteration warning: it
     /// says the file is not as its last writer left it, not which file
@@ -164,7 +168,7 @@ impl Unlocked {
     pub fn defects(&self) -> Result<Vec<Defect>> {
         match &self.seal_key {
             Some(seal_key) => seals::container_defects(&self.archive.path, seal_key),
-            None => Ok(Vec::new()),
+            None => Ok(vec![Defect::NoSealKey]),
         }
     }
 
@@ -217,8 +221,10 @@ impl Unlocked {
     /// Reads a file's content, refusing one whose stored stream no longer
     /// matches its seal, as the official client does.
     ///
-    /// A file that carries no seal is read: that is every file of an archive
-    /// of the 2017 format. [`Unlocked::read_contents`] tells the two apart.
+    /// In an archive that has a seal key, a file that carries no seal is
+    /// read: [`Unlocked::read_contents`] tells the two apart. An archive
+    /// without a seal key is refused whole, since nothing in it can be
+    /// checked; [`Unlocked::read_unverified`] reads it.
     ///
     /// # Errors
     ///
@@ -235,7 +241,8 @@ impl Unlocked {
     /// # Errors
     ///
     /// [`Error::SealMismatch`] when the stream was modified after the archive
-    /// was sealed, and every error of [`Unlocked::read_unverified`].
+    /// was sealed, [`Error::NoSealKey`] when the archive has no seal key, and
+    /// every error of [`Unlocked::read_unverified`].
     pub fn read_contents(&mut self, item: &Item) -> Result<Contents> {
         self.contents(item, true)
     }
@@ -244,8 +251,10 @@ impl Unlocked {
     /// refusing anything on their account.
     ///
     /// For a caller that wants to decide for itself, as `oxzed extract
-    /// --no-verify` does. A stream that was modified may still fail to
-    /// decrypt or to decompress.
+    /// --no-verify` does, and the only way to read an archive that has no
+    /// seal key: both verdicts are then [`Verdict::Absent`], and what is
+    /// returned may have been modified by anyone. A stream that was modified
+    /// may still fail to decrypt or to decompress.
     ///
     /// # Errors
     ///
@@ -261,6 +270,11 @@ impl Unlocked {
         let entry = &item.entry;
         if entry.is_dir {
             return Err(Error::IsDirectory(item.name.clone()));
+        }
+        // Without the seal key every verdict below would be `Absent`, and a
+        // caller who refuses altered files would be handed anything.
+        if refuse_altered && self.seal_key.is_none() {
+            return Err(Error::NoSealKey);
         }
         let meta = &self.archive.meta;
         let stored = extract::file_stream(&mut self.container, entry)?;

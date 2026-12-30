@@ -192,6 +192,11 @@ pub enum Error {
     )]
     SealMismatch(String),
 
+    /// The archive has no seal key, so nothing in it can be checked: it is
+    /// older than the seals, or the key was removed, which takes no password.
+    #[error("the archive has no seal key: nothing tells it from one that was modified")]
+    NoSealKey,
+
     /// A file did not decrypt to the size the catalog declares.
     #[error("{name:?}: {got} bytes decrypted, {declared} declared by the catalog")]
     SizeMismatch {

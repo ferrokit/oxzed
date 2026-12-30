@@ -321,6 +321,18 @@ Sur l'intégrité il concorde avec cette page, et ajoute un peu d'histoire :
 - **Ils sont vérifiables à la lecture.** `oxzed::seals::verify` distingue une
   archive intacte d'une archive modifiée, étant donné le mot de passe ;
   `seals::root_digest` fait de même pour le conteneur dans son ensemble.
+- **Ils ne valent que tant que leur clé est là.** La clé de sceau est
+  enveloppée dans le bloc `801c0600` de `_ctlfile`, et `_ctlfile` est protégé
+  par une clé commune à toutes les archives : retirer le bloc ne demande aucun
+  mot de passe, et ne laisse rien pour vérifier un sceau. Un lecteur qui
+  prendrait la clé absente pour « une archive antérieure aux sceaux »
+  accepterait toute modification faite ensuite. oxzed en fait un défaut,
+  `Defect::NoSealKey` : `oxzed extract` refuse une telle archive sauf si
+  `--allow-unsealed` est donné, et les lectures vérifiées de la bibliothèque
+  la refusent aussi. ZED! FREE 2026.3.6 la refuse également, avant de demander
+  un mot de passe : « Cannot open encrypted container [Invalid or unsupported
+  encrypted data.] », là où la même archive réécrite avec son bloc en place ne
+  reçoit que l'avertissement d'altération.
 
 ## L'ordre de traitement du client
 

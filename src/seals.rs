@@ -166,7 +166,12 @@ pub fn check_file_seal(
 }
 
 /// The seal key of an open archive, or `None` when it has no `801c0600`
-/// block and therefore no seals to check.
+/// block.
+///
+/// `None` does not mean the archive is in order. The block sits in
+/// `_ctlfile`, which no password protects: an archive older than the seals
+/// has none, and so has one it was removed from. Without the key no seal can
+/// be checked, which is [`Defect::NoSealKey`].
 pub fn archive_seal_key(
     container: &mut crate::cfb::Container,
     archive_key: &[u8],
@@ -198,6 +203,11 @@ pub enum Defect {
     /// for the file as a whole. The official client reports such an archive
     /// as altered.
     NoSealStream,
+    /// The seal key is missing, so no seal of the archive can be checked:
+    /// nothing tells it from one that was modified. That is every archive of
+    /// the 2017 format, and any archive the key was removed from, which
+    /// takes no password.
+    NoSealKey,
 }
 
 impl std::fmt::Display for Defect {
@@ -209,6 +219,7 @@ impl std::fmt::Display for Defect {
             Self::RootDigest => "the container does not match the root digest of its seal stream",
             Self::NoSeals => "the _seals property is missing",
             Self::NoSealStream => "the seal stream is missing or cannot be located",
+            Self::NoSealKey => "the seal key is missing, so no seal can be checked",
         })
     }
 }

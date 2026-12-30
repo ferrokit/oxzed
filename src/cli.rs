@@ -75,6 +75,14 @@ pub(crate) enum Command {
         /// unless this is given, in which case it only warns.
         #[arg(long)]
         no_verify: bool,
+
+        /// Extracts an archive that has no seal key.
+        ///
+        /// Such an archive is older than the integrity seals, or its key was
+        /// removed, which takes no password: nothing in it can be checked,
+        /// and oxzed refuses it unless this is given, in which case it warns.
+        #[arg(long)]
+        allow_unsealed: bool,
     },
 
     /// Creates an encrypted archive.

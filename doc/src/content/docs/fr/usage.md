@@ -177,6 +177,7 @@ oxzed extract archive.zed -o out/ -l alice   # choisit l'accès
 | `--dry-run` | déchiffre et vérifie tout sans rien écrire |
 | `--overwrite` | remplace les fichiers qui existent déjà dans la destination |
 | `--no-verify` | extrait un fichier même quand son flux stocké ne correspond pas à son sceau |
+| `--allow-unsealed` | extrait une archive qui n'a pas de clé de sceau, avec un avertissement |
 
 Chaque fichier porte un [sceau](/fr/format/integrity/#une-paire-de-sceaux-par-fichier)
 à clé de son flux chiffré. L'extraction le vérifie avant de déchiffrer chaque
@@ -195,6 +196,15 @@ cette vérification par construction : les quelques octets où le flux de sceau
 stocke son propre condensé. Après un tel avertissement, les fichiers extraits
 ne sont pas garantis : un fichier dont le sceau a été retiré du catalogue est
 extrait comme un fichier qui n'en a jamais eu.
+
+Une archive qui n'a **pas de clé de sceau** est refusée avant toute écriture.
+La clé des sceaux est stockée dans une partie de l'archive qu'aucun mot de
+passe ne protège : n'importe qui peut la retirer, et aucune des vérifications
+ci-dessus n'est alors possible. Une telle archive est soit au format de 2017,
+antérieur aux sceaux, soit une archive privée de sa clé pour qu'une
+modification passe inaperçue, et rien dans le fichier ne distingue les deux.
+`--allow-unsealed` l'extrait avec un avertissement, pour une archive ancienne
+dont la provenance est sûre ; `--no-verify` n'en tient pas lieu.
 
 L'extraction recrée la hiérarchie des répertoires, refuse les noms d'entrée
 qui écriraient hors du répertoire cible, et vérifie chaque fichier déchiffré
@@ -378,6 +388,7 @@ jamais confondu avec une archive endommagée :
 | `... is a directory: give the files themselves ...` | `create` ou `add` a reçu un répertoire |
 | `invalid login "...": ...` | `create --login` ou `add-user` a reçu un identifiant vide, ou contenant des caractères de contrôle |
 | `warning: ...: the archive was modified after it was last sealed ...` | `extract` : le fichier n'est pas tel que son dernier rédacteur l'a laissé ; ce n'est pas une erreur |
+| `the archive has no seal key: ...` | `extract` : rien dans l'archive ne peut être vérifié, parce qu'elle est antérieure aux sceaux ou parce que sa clé de sceau a été retirée ; `--allow-unsealed` l'extrait quand même |
 | `...: the stored stream does not match its seal ...` | les données chiffrées du fichier ont été modifiées après la création de l'archive |
 | `unsupported access method: this access entry uses an RSA key ...` | `--login` nomme un accès par certificat ; utilisez un accès par mot de passe de la même archive |
 | `no file named "..." in this archive` | `rm` a reçu un chemin que l'archive ne contient pas |

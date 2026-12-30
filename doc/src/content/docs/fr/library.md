@@ -71,19 +71,25 @@ une fonction ou conservé dans une structure, sans l'`Archive` dont il provient.
 | méthode | ce qu'elle garantit |
 |---|---|
 | `items()` | chaque chemin est relatif et peut être joint sans risque à un répertoire de destination : un nom contenant un séparateur, `..`, un caractère de contrôle ou un préfixe de lecteur est une erreur, tout comme deux entrées aboutissant au même chemin. Chaque répertoire précède ce qu'il contient. |
-| `read()` | un fichier dont le flux stocké ne correspond plus à son [sceau](/fr/format/integrity/#une-paire-de-sceaux-par-fichier) est refusé avant tout déchiffrement, comme le fait le client officiel. Le contenu a la taille que déclare le catalogue, sinon c'est une erreur. |
-| `defects()` | ce qui, dans l'archive entière, ne correspond pas à ses sceaux : la vérification derrière l'avertissement d'altération du client. Une liste de valeurs `Defect`, vide quand tout concorde ; un sceau qui a été retiré est lui aussi un défaut. |
+| `read()` | un fichier dont le flux stocké ne correspond plus à son [sceau](/fr/format/integrity/#une-paire-de-sceaux-par-fichier) est refusé avant tout déchiffrement, comme le fait le client officiel, de même que tout fichier d'une archive qui n'a pas de clé de sceau. Le contenu a la taille que déclare le catalogue, sinon c'est une erreur. |
+| `defects()` | ce qui, dans l'archive entière, ne correspond pas à ses sceaux : la vérification derrière l'avertissement d'altération du client. Une liste de valeurs `Defect`, vide quand tout concorde ; un sceau qui a été retiré est lui aussi un défaut, tout comme une clé de sceau absente, `Defect::NoSealKey`. |
 
 `read_contents()` renvoie en plus ce que dit chaque sceau, et
 `read_unverified()` ne refuse rien au titre des sceaux, pour un programme qui
 veut décider par lui-même, comme le fait `oxzed extract --no-verify`.
 
-Un fichier qui ne porte aucun sceau est lu, et `read_contents()` signale
-`Verdict::Absent`. C'est normal dans une archive au format de 2017 ; dans une
-archive plus récente, cela signifie que le sceau a été retiré du catalogue, ce
-que `defects()` signale. Pour des données de provenance inconnue, exigez que
-`defects()` soit vide, ou que `stream_seal == Verdict::Valid`, avant de vous
-fier à ce qui a été lu.
+Une archive qui n'a pas de clé de sceau est refusée par `read()` et
+`read_contents()`, avec `Error::NoSealKey`. La clé est stockée là où aucun
+mot de passe ne la protège : une archive au format de 2017 n'en a pas, et une
+archive à qui on l'a retirée non plus, si bien que rien ne distingue une
+archive ancienne d'une archive modifiée. `read_unverified()` la lit, et rien
+ne garantit alors ce qu'elle renvoie.
+
+Dans une archive qui a sa clé de sceau, un fichier qui ne porte aucun sceau
+est lu, et `read_contents()` signale `Verdict::Absent` : le sceau a été
+retiré du catalogue, ce que `defects()` signale. Pour des données de
+provenance inconnue, exigez que `defects()` soit vide, ou que
+`stream_seal == Verdict::Valid`, avant de vous fier à ce qui a été lu.
 
 La bibliothèque renvoie des octets et n'écrit aucun fichier extrait. Joindre
 `item.path()` à un répertoire, créer les répertoires parents, décider du sort
@@ -163,6 +169,7 @@ réagit différemment :
 | `NotCfb`, `MissingMetadataStream` | le fichier n'est pas une archive `.zed` |
 | `UnsupportedValue` | un code qu'oxzed ne connaît pas : très probablement un format plus récent |
 | `SealMismatch` | un fichier a été modifié après le scellement de l'archive |
+| `NoSealKey` | l'archive n'a pas de clé de sceau, donc rien n'y est vérifiable : elle est antérieure aux sceaux, ou la clé a été retirée |
 | `UnsafeFilename`, `DuplicateName` | un nom hostile ou ambigu dans l'archive |
 | `UnusableName`, `BadLogin`, `DuplicateName` | un nom ou un identifiant fourni par l'appelant ne peut pas être stocké |
 | `NoSuchFile`, `IsDirectory`, `UserExists`, `RemovingOwnAccess`, `MandatoryAccess` | la modification demandée ne s'applique pas à cette archive |

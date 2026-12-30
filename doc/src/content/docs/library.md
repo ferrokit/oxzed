@@ -70,18 +70,25 @@ the `Archive` it came from.
 | method | what it guarantees |
 |---|---|
 | `items()` | every path is relative and safe to join to a destination directory: a name with a separator, `..`, a control character or a drive prefix is an error, as are two entries landing on the same path. Each directory comes before what it contains. |
-| `read()` | a file whose stored stream no longer matches its [seal](/format/integrity/#a-pair-of-seals-per-file) is refused before anything is decrypted, as the official client does. The content is the size the catalog declares, or it is an error. |
-| `defects()` | what, in the archive as a whole, does not match its seals: the check behind the client's alteration warning. A list of `Defect` values, empty when all holds; a seal that was removed is a defect too. |
+| `read()` | a file whose stored stream no longer matches its [seal](/format/integrity/#a-pair-of-seals-per-file) is refused before anything is decrypted, as the official client does, and so is every file of an archive that has no seal key. The content is the size the catalog declares, or it is an error. |
+| `defects()` | what, in the archive as a whole, does not match its seals: the check behind the client's alteration warning. A list of `Defect` values, empty when all holds; a seal that was removed is a defect too, and so is a missing seal key, `Defect::NoSealKey`. |
 
 `read_contents()` also returns what each seal says, and `read_unverified()`
 refuses nothing on account of the seals, for a program that wants to decide
 for itself, as `oxzed extract --no-verify` does.
 
-A file that carries no seal is read, and `read_contents()` reports
-`Verdict::Absent`. That is normal in an archive of the 2017 format; in a
-later one it means the seal was removed from the catalog, which `defects()`
-reports. For data from an unknown source, require `defects()` to be empty,
-or `stream_seal == Verdict::Valid`, before trusting what was read.
+An archive that has no seal key is refused by `read()` and
+`read_contents()`, with `Error::NoSealKey`. The key is stored where no
+password protects it: an archive of the 2017 format has none, and neither has
+one it was removed from, so that nothing tells an old archive from a
+modified one. `read_unverified()` reads it, and what it returns is then
+vouched for by nothing.
+
+In an archive that has its seal key, a file that carries no seal is read,
+and `read_contents()` reports `Verdict::Absent`: the seal was removed from
+the catalog, which `defects()` reports. For data from an unknown source,
+require `defects()` to be empty, or `stream_seal == Verdict::Valid`, before
+trusting what was read.
 
 The library returns bytes and writes no extracted file. Joining
 `item.path()` to a directory, creating the parents, deciding about files
@@ -159,6 +166,7 @@ enumeration. Its variants separate what a program reacts to differently:
 | `NotCfb`, `MissingMetadataStream` | the file is not a `.zed` archive |
 | `UnsupportedValue` | a code oxzed does not know: most likely a newer format |
 | `SealMismatch` | a file was modified after the archive was sealed |
+| `NoSealKey` | the archive has no seal key, so nothing in it can be checked: it is older than the seals, or the key was removed |
 | `UnsafeFilename`, `DuplicateName` | a hostile or ambiguous name in the archive |
 | `UnusableName`, `BadLogin`, `DuplicateName` | a name or a login the caller gave cannot be stored |
 | `NoSuchFile`, `IsDirectory`, `UserExists`, `RemovingOwnAccess`, `MandatoryAccess` | the change asked for does not apply to this archive |

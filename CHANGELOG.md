@@ -8,6 +8,17 @@ number speaks for.
 
 ## Unreleased
 
+### Security
+
+- An archive whose seal key was removed is no longer taken for one that has
+  nothing to check. The key sits in `_ctlfile`, which no password protects:
+  anyone could remove it, then modify the archive, and `extract` printed
+  nothing while the library answered `Verdict::Absent`. The missing key is
+  now a defect, `Defect::NoSealKey`; `Unlocked::read` and `read_contents`
+  refuse such an archive with `Error::NoSealKey`, and `extract` refuses it
+  unless the new `--allow-unsealed` is given, which reads an archive of the
+  2017 format with a warning. `Unlocked::read_unverified` still reads it.
+
 ### Changed
 
 - `create` no longer writes the "created with" field, which the format makes

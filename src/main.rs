@@ -147,6 +147,7 @@ fn run() -> Result<()> {
             dry_run,
             overwrite,
             no_verify,
+            allow_unsealed,
         } => extract(
             &archive,
             &output,
@@ -155,6 +156,7 @@ fn run() -> Result<()> {
             dry_run,
             overwrite,
             no_verify,
+            allow_unsealed,
         ),
         cli::Command::Create {
             files,
@@ -526,6 +528,7 @@ fn printable(s: &str) -> String {
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn extract(
     path: &Path,
     out_dir: &Path,
@@ -534,8 +537,9 @@ fn extract(
     dry_run: bool,
     overwrite: bool,
     no_verify: bool,
+    allow_unsealed: bool,
 ) -> Result<()> {
-    use oxzed::seals::Verdict;
+    use oxzed::seals::{Defect, Verdict};
 
     let archive =
         oxzed::Archive::open(path).with_context(|| format!("reading {}", path.display()))?;
@@ -547,7 +551,24 @@ fn extract(
     // The container as a whole, as the client checks it when it opens one.
     // A mismatch does not say which file changed, if any: it is reported,
     // and each file's own seal decides below whether that file is extracted.
-    for defect in unlocked.defects()? {
+    let defects = unlocked.defects()?;
+
+    // Without its seal key the archive has nothing to check, and removing
+    // that key takes no password: it is not read as if it were in order.
+    let unsealed = defects.contains(&Defect::NoSealKey);
+    if unsealed {
+        anyhow::ensure!(
+            allow_unsealed,
+            "the archive has no seal key: nothing tells it from one that was modified. \
+             It is older than the integrity seals, or its key was removed \
+             (--allow-unsealed extracts it anyway; nothing was written)"
+        );
+        eprintln!(
+            "warning: the archive has no seal key: nothing in it was checked, \
+             and what is extracted may have been modified"
+        );
+    }
+    for defect in defects.into_iter().filter(|d| *d != Defect::NoSealKey) {
         eprintln!(
             "warning: {defect}: the archive was modified after it was last sealed; \
              the official client would open it read-only"
@@ -590,7 +611,7 @@ fn extract(
         // The stream seal is what tells a stream the creator wrote from one
         // substituted afterwards: the client refuses the file on it, and so
         // does the library unless told otherwise.
-        let contents = if no_verify {
+        let contents = if no_verify || unsealed {
             unlocked.read_unverified(item)
         } else {
             unlocked.read_contents(item)

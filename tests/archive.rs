@@ -7,6 +7,8 @@ use oxzed::create::{create, create_with, Input, Options};
 use oxzed::seals::{Defect, Verdict};
 use oxzed::{Archive, Error};
 
+mod tamper;
+
 const PASSWORD: &str = "ChangeMe!";
 
 fn dir(name: &str) -> PathBuf {
@@ -312,4 +314,39 @@ fn creation_respects_what_is_already_there() {
         left, 4,
         "a.zed, link.zed, target.zed, fresh.zed and no temporary file"
     );
+}
+
+/// The seal key sits in `_ctlfile`, which no password protects. Removing it
+/// must not turn an archive into one that has nothing to check.
+#[test]
+fn a_removed_seal_key_is_a_defect_and_the_files_are_refused() {
+    let path = dir("keyless").join("a.zed");
+    create(
+        &path,
+        "alice",
+        PASSWORD,
+        &[Input::new("n.bin", noise(3000))],
+    )
+    .expect("creation");
+    tamper::rewrite_ctlfile(&path, |ctlfile| {
+        ctlfile.fields.retain(|f| f.tag != tamper::SEAL_KEY_BLOCK);
+    });
+
+    // The password still opens it: the key of the files is elsewhere.
+    let archive = Archive::open(&path).expect("open");
+    let mut unlocked = archive.unlock(None, PASSWORD).expect("unlock");
+    assert_eq!(unlocked.defects().expect("defects"), [Defect::NoSealKey]);
+
+    let items = unlocked.items().expect("items");
+    assert!(matches!(unlocked.read(&items[0]), Err(Error::NoSealKey)));
+    assert!(matches!(
+        unlocked.read_contents(&items[0]),
+        Err(Error::NoSealKey)
+    ));
+
+    // Asked not to refuse, the library reads it and says nothing was checked.
+    let contents = unlocked.read_unverified(&items[0]).expect("read");
+    assert_eq!(contents.data, noise(3000));
+    assert_eq!(contents.stream_seal, Verdict::Absent);
+    assert_eq!(contents.content_seal, Verdict::Absent);
 }

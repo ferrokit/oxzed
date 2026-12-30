@@ -10,6 +10,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+mod tamper;
+
 const PASSWORD: &str = "ChangeMe!";
 
 fn dir(name: &str) -> PathBuf {
@@ -489,6 +491,53 @@ fn extract_warns_when_the_container_was_altered() {
         "{}",
         text(&out.stderr)
     );
+}
+
+/// An archive whose seal key was removed has nothing left to check: that is
+/// refused, not taken for an archive in order.
+#[test]
+fn extract_refuses_an_archive_without_its_seal_key_unless_asked() {
+    let d = dir("no-seal-key");
+    let (archive, _, content) = sealed_archive(&d);
+    tamper::rewrite_ctlfile(&archive, |ctlfile| {
+        ctlfile.fields.retain(|f| f.tag != tamper::SEAL_KEY_BLOCK);
+    });
+    let a = archive.to_str().expect("path");
+    let dest = d.join("out");
+    let o = dest.to_str().expect("path");
+
+    for dry_run in [&["--dry-run"][..], &[]] {
+        let mut args = vec!["extract", a, "-o", o, "--password-stdin"];
+        args.extend(dry_run);
+        let out = oxzed(&args);
+        assert!(!out.status.success(), "{}", text(&out.stdout));
+        assert!(
+            text(&out.stderr).contains("no seal key"),
+            "{}",
+            text(&out.stderr)
+        );
+        assert!(!dest.exists(), "nothing must be written");
+    }
+    // The option that extracts altered files does not stand for this one.
+    let out = oxzed(&["extract", a, "-o", o, "--password-stdin", "--no-verify"]);
+    assert!(!out.status.success(), "{}", text(&out.stdout));
+    assert!(!dest.exists(), "nothing must be written");
+
+    let out = oxzed(&[
+        "extract",
+        a,
+        "-o",
+        o,
+        "--password-stdin",
+        "--allow-unsealed",
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(
+        text(&out.stderr).contains("warning: the archive has no seal key"),
+        "{}",
+        text(&out.stderr)
+    );
+    assert_eq!(std::fs::read(dest.join("note.txt")).expect("file"), content);
 }
 
 /// A modification follows a symbolic link, keeps a read-only archive as it

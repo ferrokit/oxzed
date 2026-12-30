@@ -171,6 +171,7 @@ oxzed extract archive.zed -o out/ -l alice   # chooses the access entry
 | `--dry-run` | decrypts and checks everything without writing |
 | `--overwrite` | replaces files that already exist in the destination |
 | `--no-verify` | extracts a file even when its stored stream does not match its seal |
+| `--allow-unsealed` | extracts an archive that has no seal key, with a warning |
 
 Every file carries a keyed [seal](/format/integrity/#a-pair-of-seals-per-file)
 of its encrypted stream. Extraction checks it before decrypting each file and
@@ -188,6 +189,15 @@ thing escapes this check by construction: the few bytes where the seal
 stream stores its own digest. After such a warning, the files extracted are
 not vouched for: a file whose own seal was removed from the catalog is
 extracted like one that never had any.
+
+An archive that has **no seal key** is refused before anything is written.
+The key of the seals is stored in a part of the archive that no password
+protects: anyone can remove it, and none of the checks above can then be
+made. Such an archive is either one of the 2017 format, older than the seals,
+or one that was stripped of its key so that a change would go unnoticed, and
+nothing in the file tells the two apart. `--allow-unsealed` extracts it with
+a warning, for an old archive whose source is trusted; `--no-verify` does not
+stand for it.
 
 Extraction recreates the directory hierarchy, refuses entry names that would
 write outside the target directory, and checks every decrypted file against the
@@ -364,6 +374,7 @@ with a damaged archive:
 | `... is a directory: give the files themselves ...` | `create` or `add` was given a directory |
 | `invalid login "...": ...` | `create --login` or `add-user` was given an empty login, or one with control characters |
 | `warning: ...: the archive was modified after it was last sealed ...` | `extract`: the file is not as its last writer left it; not an error |
+| `the archive has no seal key: ...` | `extract`: nothing in the archive can be checked, because it is older than the seals or because its seal key was removed; `--allow-unsealed` extracts it anyway |
 | `...: the stored stream does not match its seal ...` | the file's encrypted data was modified after the archive was created |
 | `unsupported access method: this access entry uses an RSA key ...` | `--login` names a certificate access; use a password access of the same archive |
 | `no file named "..." in this archive` | `rm` was given a path the archive does not hold |
