@@ -90,6 +90,92 @@ version lays it out differently.
 This is how the reference archives of `tests/client_2026.rs` were made, and
 what showed that 2026.3.6 derives keys with PBKDF2.
 
+## One script per command
+
+Each command of oxzed has a script that does the same thing in the client,
+on an archive that already exists. Going back and forth between the two tools
+on one archive is the test that each reads what the other wrote.
+
+| oxzed | in the client | what the script does |
+|---|---|---|
+| `create` | `zed-create.sh <archive> <login> <password> <file>...` | creates an archive, see above |
+| `add` | `zed-add.sh <archive> <login> <password> [file]...` | adds files; without a file, only opens the archive and lists it |
+| `rm` | `zed-rm.sh <archive> <login> <password> <name>...` | deletes files of the root |
+| `extract` | `zed-extract.sh <archive> <login> <password> <directory>` | extracts everything into an empty directory of the container |
+| `list` | `zed-info.sh <archive> <login> <password>` | prints the names listed and the "Properties" window |
+| `add-user` | `zed-add-user.sh <archive> <login> <password> <new-login> <new-password>` | adds a password access |
+| `rm-user` | `zed-rm-user.sh <archive> <login> <password> <login-to-remove>` | removes an access |
+| `passwd` | `zed-passwd.sh <archive> <login> <password> <new-password>` | changes the password of `<login>` |
+
+```sh
+podman cp out.zed zedrecon:/work/out/out.zed
+podman cp more.txt zedrecon:/work/in/more.txt
+tools/zed-add.sh /work/out/out.zed alice 'password' /work/in/more.txt
+tools/zed-extract.sh /work/out/out.zed alice 'password' /work/x
+podman cp zedrecon:/work/out/out.zed .
+```
+
+Every path is a path inside the container. `<login>` is the access to open
+the archive with: on an archive that has several, the client selects the
+first by itself and answers "*This password is incorrect*" to the password of
+another, so the scripts type the name into the dialog. `-` leaves the
+client's selection alone.
+
+A script stops with a non-zero status, and prints the client's message, when
+the client refuses the archive, the user name, the password or the change.
+It also stops when the client reports an alteration: such an archive opens
+read-only. A change is committed when the tab closes, which every script
+does last.
+
+Two things the free edition does, which the scripts report as they are:
+
+- it encrypts with 128 bits. It reads an AES-256 archive and adds files to
+  it, but answers "*Feature not available in this limited edition*" when
+  asked to change its accesses, as for an archive "*built from another ZED!
+  edition*";
+- its "Properties" window shows "*Not available*" on the "Created by" line of
+  an archive that does not carry the field, which is what `oxzed create`
+  writes by default.
+
+`tools/zed-lib.sh` holds what these scripts share. The toolbar is hand-drawn
+and its buttons are clicked by coordinates, as is "Delete" in the context
+menu of a file; the file lists the variables that move them (`ADD_X`,
+`EXTRACT_X`, `INFO_X`, `ACCESS_X`, `DELETE_DX` and their `_Y`).
+
+## Playing a set of cases
+
+```sh
+cargo build --release
+tools/zed-campaign.sh --list           # the cases
+tools/zed-campaign.sh                  # all of them
+tools/zed-campaign.sh oxzed-add client-rm
+```
+
+`zed-campaign.sh` plays cases that confront the two tools, by calling the
+scripts above: each command of oxzed is followed by the client reading the
+result, each action of the client by oxzed reading it, and what comes out of
+an archive is compared, byte for byte, with what went in.
+
+| cases | what they check |
+|---|---|
+| `oxzed-create`, `oxzed-create-aes256`, `oxzed-create-pbkdf2` | the client finds an archive of oxzed "checked and valid" and extracts its files |
+| `oxzed-add`, `oxzed-rm` | the same after oxzed modified it |
+| `oxzed-add-user`, `oxzed-passwd`, `oxzed-rm-user` | the client opens it with the access oxzed added or changed, and refuses the one it removed |
+| `client-create` | oxzed reads an archive of the client without a warning |
+| `client-add`, `client-rm` | oxzed reads an archive after the client modified it |
+| `client-add-user`, `client-passwd`, `client-rm-user` | oxzed opens it with the access the client added or changed, and refuses the one it removed |
+| `client-access-aes256` | the free edition refuses to change the accesses of an AES-256 archive, and still adds a file |
+| `alternate` | one AES-256 archive that goes back and forth through every command |
+
+It prints one line per check and exits with the number of failed ones. The
+archives and one log per case stay in a directory of the host, named at the
+start, and what the client saw stays in `/work/campaign/<run>` in the
+container. `OXZED` names another binary than `target/release/oxzed`, and
+`ZED_PASSWORD` the password of the sandbox's personal access key when it is
+not the one of the examples.
+
+A case costs between one and ten runs of the client, half a minute each.
+
 ## Mutating an archive
 
 `research/reseal.rs` patches bytes of an
