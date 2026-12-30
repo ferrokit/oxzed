@@ -23,7 +23,12 @@
 #
 # The work is kept: a directory of the host, printed at the start, holds the
 # archives and one log per case, and /work/campaign/<run> in the container
-# holds what the client saw. The exit status is the number of failed checks.
+# holds what the client saw.
+#
+# A line says `step` for an action that prepares or changes an archive, and
+# `ok` for a check: something read back and compared with what was expected.
+# Only checks are counted as such; a step that fails is a failure all the
+# same. The exit status is the number of failures.
 #
 # A case costs between one and ten runs of the client, half a minute each.
 #
@@ -60,15 +65,21 @@ printf 'the last note\n' > "$HOST/in/f.txt"
 for f in "$HOST"/in/*; do "${ENGINE_CMD[@]}" cp "$f" "$CONTAINER:$BOX/in/$(basename "$f")"; done
 
 # --- helpers ----------------------------------------------------------------
-FAILED=0; CHECKS=0; CASE=""; D=""; B=""; LOG=/dev/null
+FAILED=0; CHECKS=0; STEPS=0; CASE=""; D=""; B=""; LOG=/dev/null
+step() { STEPS=$((STEPS + 1)); echo "   step  $*"; }
 ok()   { CHECKS=$((CHECKS + 1)); echo "   ok    $*"; }
-fail() { CHECKS=$((CHECKS + 1)); FAILED=$((FAILED + 1)); echo "   FAIL  $*"; }
+fail() { FAILED=$((FAILED + 1)); echo "   FAIL  $*"; }
 
 # expect <files of in/>...: what the archive must hold from now on
 expect() { rm -rf "$D/expected"; mkdir -p "$D/expected"; for f in "$@"; do cp "$HOST/in/$f" "$D/expected/"; done; }
 
 # ox <label> <stdin lines> <oxzed arguments>...: an oxzed command that must succeed
 ox() { local label=$1 input=$2; shift 2
+    if printf '%b' "$input" | "$OXZED" "$@" >> "$LOG" 2>&1; then step "oxzed $label"
+    else fail "oxzed $label (see $LOG)"; fi; }
+
+# ox_accepts <label> <stdin lines> <oxzed arguments>...: the same, as a check
+ox_accepts() { local label=$1 input=$2; shift 2
     if printf '%b' "$input" | "$OXZED" "$@" >> "$LOG" 2>&1; then ok "oxzed $label"
     else fail "oxzed $label (see $LOG)"; fi; }
 
@@ -79,7 +90,7 @@ pull() { "${ENGINE_CMD[@]}" cp "$CONTAINER:$B/$1" "$D/$1"; }
 # The archive is sent before and fetched after.
 client() { local label=$1 script=$2 archive=$3; shift 3
     push "$archive"
-    if "$TOOLS/$script" "$B/$archive" "$@" >> "$LOG" 2>&1; then ok "client $label"; pull "$archive"
+    if "$TOOLS/$script" "$B/$archive" "$@" >> "$LOG" 2>&1; then step "client $label"; pull "$archive"
     else fail "client $label (see $LOG)"; fi; }
 
 # client_refuses <label> <pattern> <script> <archive> <arguments>...: a client
@@ -206,14 +217,14 @@ case_oxzed-rm-user() {
 # An archive of the client, which every client-* case starts from.
 client_archive() {
     in_container test ! -e "$B/b.zed" || return 0
-    if "$TOOLS/zed-create.sh" "$B/b.zed" refuser "$ZED_PASSWORD" "$@" >> "$LOG" 2>&1; then ok "client create"; pull b.zed
+    if "$TOOLS/zed-create.sh" "$B/b.zed" refuser "$ZED_PASSWORD" "$@" >> "$LOG" 2>&1; then step "client create"; pull b.zed
     else fail "client create (see $LOG)"; fi
 }
 case_client-create() {
     client_archive "$BOX/in/a.txt" "$BOX/in/big.bin" "$BOX/in/c.txt"
     expect a.txt big.bin c.txt
     ox_reads b.zed - "$ZED_PASSWORD"
-    ox "list" "" list "$D/b.zed"
+    ox_accepts "lists it" "" list "$D/b.zed"
 }
 case_client-add() {
     ox "create" "$P1\n" create -q -o "$D/a.zed" -l tester --password-stdin "$HOST/in/a.txt"
@@ -286,11 +297,12 @@ case_alternate() {
 
 # --- the run ----------------------------------------------------------------
 [ $# -gt 0 ] && SELECTED="$*" || SELECTED=$CASES
+CASES_RUN=0
 for CASE in $SELECTED; do
     if ! declare -F "case_$CASE" > /dev/null; then echo "unknown case: $CASE (--list shows them)" >&2; FAILED=$((FAILED + 1)); continue; fi
     D=$HOST/$CASE; B=$BOX/$CASE; LOG=$D/log.txt
     mkdir -p "$D"; in_container mkdir -p "$B"; : > "$LOG"
-    echo; echo "== $CASE"
+    echo; echo "== $CASE"; CASES_RUN=$((CASES_RUN + 1))
     before=$FAILED
     "case_$CASE"
     [ $FAILED -eq $before ] && echo "   -> passed" || echo "   -> FAILED, log: $LOG"
@@ -298,5 +310,5 @@ done
 in_container pkill -x zed_free 2>/dev/null || true
 
 echo
-echo "$CHECKS checks, $FAILED failed. Logs and archives: $HOST"
+echo "$CASES_RUN cases: $STEPS steps done, $CHECKS checks passed, $FAILED failures. Logs and archives: $HOST"
 exit $FAILED

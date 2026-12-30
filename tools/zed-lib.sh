@@ -125,8 +125,11 @@ client_says() {
 
 # Opens <archive> as <login> ("-" leaves the client's selection alone) and
 # waits for its tab. Stops the script when the client refuses the archive,
-# the user name or the password, and when it reports an alteration: such an
-# archive opens read-only, and nothing could be done to it.
+# the user name or the password.
+#
+# When the client reports an alteration, it asks whether to open the archive
+# all the same. The script stops there, unless ZED_ALTERED=open: it then
+# answers "Yes", the archive opens read-only, and ZED_READ_ONLY is set to 1.
 zed_open_as() {  # <archive-in-container> <login> <password>
     local archive=$1 login=$2 password=$3
     ZED_NAME=$(basename "$archive")
@@ -159,9 +162,16 @@ zed_open_as() {  # <archive-in-container> <login> <password>
     type_into "password text" 1 "$password"
     press "push button" "OK"
     sleep 3
+    ZED_READ_ONLY=""
     if shows "alterat\|unauthorized"; then
-        echo "   the client reports the archive as altered: it would open read-only" >&2
-        exit 1
+        if [ "${ZED_ALTERED:-}" != "open" ]; then
+            echo "   the client reports the archive as altered: it would open read-only" >&2
+            echo "   (ZED_ALTERED=open answers \"Yes\" and goes on)" >&2
+            exit 1
+        fi
+        echo "   the client reports the archive as altered; opening it all the same"
+        press "push button" "Yes"
+        ZED_READ_ONLY=1
     fi
     if ! wait_for "\[page tab\] '$ZED_NAME'" 30; then
         echo "   the container did not open; the client says:" >&2
