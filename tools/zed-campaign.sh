@@ -17,6 +17,8 @@
 #
 # Environment:
 #   OXZED          the oxzed binary; target/release/oxzed by default
+#   TAMPER         the tamper example, for the altered* cases;
+#                  target/release/examples/tamper by default
 #   ZED_PASSWORD   password of the sandbox's personal access key, which the
 #                  client gives to the archives it creates; ChangeMe! by default
 #   ENGINE, CONTAINER and the coordinates: see tools/zed-lib.sh
@@ -37,13 +39,15 @@ TOOLS=$(cd "$(dirname "$0")" && pwd)
 . "$TOOLS/zed-lib.sh"
 
 OXZED=${OXZED:-$TOOLS/../target/release/oxzed}
+TAMPER=${TAMPER:-$TOOLS/../target/release/examples/tamper}
 ZED_PASSWORD=${ZED_PASSWORD:-ChangeMe!}
 P1='ChangeMe!'; P2='Second-Pw-2026'; PB='Bob-Pw-42'
 
 CASES="oxzed-create oxzed-create-aes256 oxzed-create-pbkdf2 oxzed-add oxzed-rm
 oxzed-add-user oxzed-passwd oxzed-rm-user
 client-create client-add client-rm client-add-user client-passwd client-rm-user
-client-access-aes256 altered alternate"
+client-access-aes256 alternate
+altered altered-seal-filler altered-no-seal-key altered-access-field"
 
 if [ "${1:-}" = "--list" ]; then printf '%s\n' $CASES; exit 0; fi
 [ -x "$OXZED" ] || { echo "no oxzed binary at $OXZED: cargo build --release, or set OXZED" >&2; exit 1; }
@@ -144,12 +148,15 @@ client_shows() { local archive=$1 login=$2 password=$3; shift 3
         if grep -q "$pattern" <<< "$out"; then ok "client shows: $pattern"; else fail "client shows: no '$pattern' (see $LOG)"; fi
     done; }
 
-# client_verdict <archive> <password> <verdict>: what zed-open.sh concludes
-client_verdict() { local archive=$1 password=$2 verdict=$3
+# client_verdict <archive> <password> <pattern>...: what zed-open.sh
+# concludes, and reports of the client's messages, holds each pattern
+client_verdict() { local archive=$1 password=$2; shift 2
     push "$archive"
     local out; out=$("$TOOLS/zed-open.sh" "$B/$archive" "$password" 2>&1); printf '%s\n' "$out" >> "$LOG"
-    if grep -q "$verdict" <<< "$out"; then ok "client verdict on $archive: $verdict"
-    else fail "client verdict on $archive: expected $verdict, got: $(grep -E 'verdict|NO PASSWORD' <<< "$out" | sed 's/^ *//')"; fi; }
+    local pattern; for pattern in "$@"; do
+        if grep -q "$pattern" <<< "$out"; then ok "client verdict on $archive: $pattern"
+        else fail "client verdict on $archive: expected $pattern, got: $(grep -E 'verdict|NO PASSWORD' <<< "$out" | sed 's/^ *//')"; fi
+    done; }
 
 # The login the client gave to an archive it created.
 first_login() { "$OXZED" list "$D/$1" | sed -n 's/^  password · \([^ ]*\).*/\1/p' | head -1; }
@@ -275,18 +282,81 @@ case_client-access-aes256() {
     expect a.txt e.txt
     ox_reads a.zed - "$P1"
 }
-# One byte changed by someone who has no password: the last one of the file.
-case_altered() {
-    ox "create" "$P1\n" create -q -o "$D/a.zed" -l tester --password-stdin "$HOST/in/a.txt"
-    local size; size=$(wc -c < "$D/a.zed")
-    printf '\377' | dd of="$D/a.zed" bs=1 seek=$((size - 1)) conv=notrunc 2>> "$LOG"
+# What someone who holds no password can do to an archive, four ways. Each
+# case starts from the same archive, with two accesses so that every editing
+# command has something to do.
+tampered_archive() {
+    ox "create" "$P1\n" create -q -o "$D/a.zed" -l tester --password-stdin "$HOST/in/a.txt" "$HOST/in/d.bin"
+    ox "add-user bob" "$P1\n$PB\n" add-user "$D/a.zed" bob --password-stdin
+    if "$TAMPER" "$D/a.zed" "$@" >> "$LOG" 2>&1; then step "tamper $*"
+    else fail "tamper $* (see $LOG; cargo build --release --example tamper, or set TAMPER)"; fi
+    cp "$D/a.zed" "$D/tampered.zed"
+}
+# The five commands that write an archive: each must refuse this one, saying
+# <pattern>, and leave the file as it was.
+ox_edits_refused() { local pattern=$1 name input
+    while IFS='|' read -r name input args; do
+        local out r; out=$(printf '%b' "$input" | "$OXZED" $args 2>&1); r=$?
+        printf '%s\n' "$out" >> "$LOG"
+        if [ $r -eq 0 ]; then fail "oxzed $name went through"
+        elif ! grep -q "$pattern" <<< "$out"; then fail "oxzed $name: expected a refusal saying '$pattern' (see $LOG)"
+        elif ! cmp -s "$D/a.zed" "$D/tampered.zed"; then fail "oxzed $name refused, but changed the file"
+        else ok "oxzed $name refuses, file untouched"; fi
+        cp "$D/tampered.zed" "$D/a.zed"
+    done <<EOF
+add|$P1\n|add $D/a.zed -l tester --password-stdin $HOST/in/e.txt
+rm|$P1\n|rm $D/a.zed a.txt -l tester --password-stdin
+add-user|$P1\n$P2\n|add-user $D/a.zed carol -l tester --password-stdin
+passwd|$P1\n$P2\n|passwd $D/a.zed -l tester --password-stdin
+rm-user|$P1\n|rm-user $D/a.zed bob -l tester --password-stdin
+EOF
+}
+# The client warns, and asked to open the archive all the same, opens it
+# read-only: the add is attempted, and nothing is written.
+client_warns_and_adds_nothing() {
     client_verdict a.zed "$P1" "ALTERATION WARNING"
-    client_refuses "adds nothing to it" "altered" zed-add.sh a.zed - "$P1" "$BOX/in/e.txt"
-    cp "$D/a.zed" "$D/before.zed"
-    ox_refuses "add refuses it" "modified after it was last sealed" "$P1\n" add "$D/a.zed" --password-stdin "$HOST/in/e.txt"
-    if cmp -s "$D/a.zed" "$D/before.zed"; then ok "oxzed left the archive as it was"; else fail "oxzed changed the altered archive"; fi
-    local out; out=$(printf '%s\n' "$P1" | "$OXZED" extract "$D/a.zed" --dry-run --password-stdin 2>&1); printf '%s\n' "$out" >> "$LOG"
-    if grep -q "warning: .*modified after it was last sealed" <<< "$out"; then ok "oxzed extract warns"; else fail "oxzed extract does not warn"; fi
+    ZED_ALTERED=open client_refuses "opens it read-only and adds nothing" "read-only" zed-add.sh a.zed tester "$P1" "$BOX/in/e.txt"
+    "${ENGINE_CMD[@]}" cp "$CONTAINER:$B/a.zed" "$D/after-client.zed"
+    if cmp -s "$D/after-client.zed" "$D/tampered.zed"; then ok "client left the archive as it was"
+    else fail "client changed the archive"; fi
+}
+# The client refuses the archive before it asks for a password.
+client_refuses_to_open() {
+    client_verdict a.zed "$P1" "NO PASSWORD DIALOG" "Invalid or unsupported encrypted data"
+}
+ox_extract_warns() { local pattern=$1 out
+    out=$(printf '%s\n' "$P1" | "$OXZED" extract "$D/a.zed" -l tester --dry-run --password-stdin 2>&1); printf '%s\n' "$out" >> "$LOG"
+    if grep -q "warning: .*$pattern" <<< "$out"; then ok "oxzed extract warns: $pattern"; else fail "oxzed extract does not warn (see $LOG)"; fi
+}
+
+# One bit of the last byte of the file.
+case_altered() {
+    tampered_archive byte -1
+    client_warns_and_adds_nothing
+    ox_extract_warns "modified after it was last sealed"
+    ox_edits_refused "modified after it was last sealed"
+}
+# One bit of the seal stream, after the payload its header declares.
+case_altered-seal-filler() {
+    tampered_archive seal-filler
+    client_warns_and_adds_nothing
+    ox_extract_warns "does not match the root digest"
+    ox_edits_refused "modified after it was last sealed"
+}
+# The seal key taken out of _ctlfile: nothing is left to check the seals with.
+case_altered-no-seal-key() {
+    tampered_archive seal-key
+    client_refuses_to_open
+    ox_refuses "extract refuses it" "has no seal key" "$P1\n" extract "$D/a.zed" -l tester --dry-run --password-stdin
+    ox_accepts "extract --allow-unsealed reads it" "$P1\n" extract "$D/a.zed" -l tester --dry-run --allow-unsealed --password-stdin
+    ox_edits_refused "cannot be modified"
+}
+# The salt taken out of every access.
+case_altered-access-field() {
+    tampered_archive access-field
+    client_refuses_to_open
+    ox_refuses "list refuses it" "an access has no pbe_salt" "" list "$D/a.zed"
+    ox_edits_refused "an access has no pbe_salt"
 }
 # One archive, AES-256 and SHA-256, that goes back and forth.
 case_alternate() {

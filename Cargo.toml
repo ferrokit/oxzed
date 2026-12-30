@@ -70,6 +70,10 @@ name = "segment_probe"
 path = "research/segment_probe.rs"
 
 [[example]]
+name = "tamper"
+path = "research/tamper.rs"
+
+[[example]]
 name = "tlv_tree"
 path = "research/tlv_tree.rs"
 

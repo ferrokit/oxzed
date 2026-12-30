@@ -167,7 +167,21 @@ an archive is compared, byte for byte, with what went in.
 | `client-add`, `client-rm` | oxzed reads an archive after the client modified it |
 | `client-add-user`, `client-passwd`, `client-rm-user` | oxzed opens it with the access the client added or changed, and refuses the one it removed |
 | `client-access-aes256` | the free edition refuses to change the accesses of an AES-256 archive, and still adds a file |
-| `altered` | one byte changed without a password: the client warns and opens read-only, oxzed warns and refuses to modify |
+| `altered` | one bit of the last byte changed without a password: the client warns and, asked to open it all the same, opens it read-only and adds nothing; oxzed warns on `extract`, and `add`, `rm`, `add-user`, `passwd` and `rm-user` each refuse and leave the file as it was |
+| `altered-seal-filler` | the same for one bit of the seal stream after its payload |
+| `altered-no-seal-key` | the seal key taken out of `_ctlfile`: the client refuses the archive before it asks for a password; `extract` refuses it without `--allow-unsealed`, and no command modifies it |
+| `altered-access-field` | the salt taken out of every access: the client refuses the archive the same way, and oxzed calls it damaged from `list` on |
+
+The `altered*` cases change the archive with `research/tamper.rs`, an example
+of the crate that needs no password:
+
+```sh
+cargo build --release --example tamper
+target/release/examples/tamper out.zed byte -1        # one bit, from the end
+target/release/examples/tamper out.zed seal-filler
+target/release/examples/tamper out.zed seal-key
+target/release/examples/tamper out.zed access-field
+```
 | `alternate` | one AES-256 archive that goes back and forth through every command |
 
 It prints a line per action, `step` for one that prepares or changes an
@@ -184,7 +198,8 @@ A case costs between one and ten runs of the client, half a minute each.
 
 ## Mutating an archive
 
-`research/reseal.rs` patches bytes of an
+`research/tamper.rs` changes an archive the way someone who holds none of
+its passwords can, as shown above. `research/reseal.rs` patches bytes of an
 archive and recomputes the `_catalog` pair and the root digest, so that the
 client's reaction is about the patched field and not about seals gone stale.
 
